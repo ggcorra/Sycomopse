@@ -5,7 +5,6 @@
 $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
-$repo = Split-Path -Parent $root
 $exe = Join-Path $root "target\release\razer-viper-controller.exe"
 $gnuExe = Join-Path $root "target\x86_64-pc-windows-gnu\release\razer-viper-controller.exe"
 if ((-not (Test-Path $exe)) -and (Test-Path $gnuExe)) {
@@ -33,14 +32,14 @@ $targetExe = Join-Path $installDir "Razer Viper V3 Controller.exe"
 Copy-Item -LiteralPath $exe -Destination $targetExe -Force
 
 # Copia le impostazioni solo alla prima installazione.
-$settingsSource = Join-Path $repo "settings.json"
+$settingsSource = Join-Path $root "settings.json"
 $settingsTarget = Join-Path $installDir "settings.json"
 if ((Test-Path $settingsSource) -and (-not (Test-Path $settingsTarget))) {
     Copy-Item -LiteralPath $settingsSource -Destination $settingsTarget
 }
 
 # Icona del collegamento.
-$iconSource = Join-Path $repo "app_icon.ico"
+$iconSource = Join-Path $root "assets\app_icon.ico"
 $iconTarget = Join-Path $installDir "app_icon.ico"
 if (Test-Path $iconSource) {
     Copy-Item -LiteralPath $iconSource -Destination $iconTarget -Force
