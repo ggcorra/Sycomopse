@@ -1,0 +1,4 @@
+# File binari: GitHub non li analizza e non li conta come codice.
+*.exe binary
+*.ico binary
+*.ttf binary
