@@ -4,7 +4,7 @@ Applicazione desktop completa progettata per Windows 11 per il controllo avanzat
 
 ---
 
-## 📋 Indice dei Moduli e Architettura del Codice
+## Indice dei Moduli e Architettura del Codice
 
 Il progetto è suddiviso in moduli indipendenti e riutilizzabili:
 
@@ -33,7 +33,7 @@ razer_controller/
     ├── styles.py               # Fogli di stile QSS per Tema Scuro e Chiaro (accenti Razer #00FF66)
     ├── main_window.py          # Finestra principale con navigazione a schede e System Tray
     ├── dpi_view.py             # Slider, spinbox numerico, preset rapidi e profili (Gaming, Lavoro)
-    ├── polling_view.py         # Selezione 125/250/500/1000 Hz e test benchmark in tempo reale
+    ├── polling_view.py         # Selezione della frequenza di polling e test benchmark
     ├── remap_view.py           # Configurazione tasti fisici, combinazioni tastiera e rapid-fire
     ├── macro_view.py           # Pannello autoclicker, libreria macro ed editor temporale
     └── battery_view.py         # Visualizzazione livello batteria, ricarica e notifiche Windows
@@ -41,7 +41,7 @@ razer_controller/
 
 ---
 
-## 🛠️ Librerie Utilizzate e Motivazioni Tecniche
+## Librerie Utilizzate e Motivazioni Tecniche
 
 | Libreria | Scopo Tecnico | Perché è stata scelta |
 | :--- | :--- | :--- |
@@ -66,7 +66,7 @@ pip install PySide6 hidapi pynput
 
 ---
 
-## 🔬 Protocollo Hardware Razer Viper V3 HyperSpeed
+## Protocollo Hardware Razer Viper V3 HyperSpeed
 
 Il mouse comunica tramite il dongle USB HyperSpeed 2.4 GHz identificato come:
 - **Vendor ID (VID)**: `0x1532` (Razer Inc.)
@@ -91,19 +91,19 @@ Ogni pacchetto inviato e ricevuto tramite `hid_send_feature_report` / `hid_get_f
 - **Stato di Ricarica**: `Class = 0x07`, `Command = 0x84`. Ritorna `1` se in carica via cavo, `0` se a batteria.
 - **Lettura DPI**: `Class = 0x04`, `Command = 0x85`. Restituisce gli assi X e Y su due byte ciascuno `(hi << 8) | lo`.
 - **Scrittura DPI**: `Class = 0x04`, `Command = 0x05`. Invia gli assi X e Y per impostare la sensibilità hardware del sensore ottico (fino a 30.000 DPI).
-- **Lettura Polling Rate**: `Class = 0x00`, `Command = 0x85`. Restituisce il divisore hardware (`0x01` = 1000 Hz, `0x02` = 500 Hz, `0x04` = 250 Hz, `0x08` = 125 Hz).
-- **Scrittura Polling Rate**: `Class = 0x00`, `Command = 0x05`. Applica istantaneamente il tasso di polling sul transceiver USB.
+- **Lettura Polling Rate**: `Class = 0x00`, `Command = 0x85`, argomento `0x00`. Restituisce il divisore hardware (`0x01` = 1000 Hz, `0x02` = 500 Hz, `0x08` = 125 Hz). Il Viper V3 HyperSpeed non supporta 250 Hz.
+- **Scrittura Polling Rate**: `Class = 0x00`, `Command = 0x05`. Applica il tasso di polling sul transceiver USB. L'app rilegge subito il valore dal mouse per confermare la modifica.
 
 ---
 
-## ⚡ Distinzione: Funzioni Hardware vs Funzioni Software
+## Distinzione: Funzioni Hardware vs Funzioni Software
 
 È fondamentale chiarire come operano le varie funzionalità per trasparenza tecnica:
 
 | Funzionalità | Livello di Esecuzione | Dettagli di Implementazione |
 | :--- | :--- | :--- |
 | **DPI (Sensibilità)** | **Hardware** (Sensore Ottico) | Inviato direttamente ai registri del sensore Razer Focus Pro 30K. Non altera la scala Windows, garantendo precisione 1:1 grezza. |
-| **Polling Rate** | **Hardware** (Transceiver USB) | Negoziato via hardware sul bus USB a 1000 Hz, 500 Hz, 250 Hz o 125 Hz. |
+| **Polling Rate** | **Hardware** (Transceiver USB) | Negoziato via hardware sul bus USB a 1000 Hz, 500 Hz o 125 Hz. |
 | **Batteria & Ricarica** | **Hardware** (Chipset Interno) | Interrogazione dello stato di tensione e circuito di carica del mouse. |
 | **Rimappatura Tasti** | **Software** (Hook Win32 OS) | Poiché il mouse Viper V3 HyperSpeed non supporta la memorizzazione onboard di sequenze tastiera arbitrarie senza driver, l'applicazione usa un hook `WH_MOUSE_LL` per intercettare i click nativi prima del sistema operativo, sopprimerli e generare l'input desiderato. |
 | **Rapid-Fire** | **Software** (Thread ad alta precisione) | Genera un treno di click sintetici SendInput ogni *N* millisecondi mentre il tasto fisico è premuto. |
@@ -111,7 +111,7 @@ Ogni pacchetto inviato e ricevuto tramite `hid_send_feature_report` / `hid_get_f
 
 ---
 
-## 🚀 Istruzioni per l'Avvio
+## Istruzioni per l'Avvio
 
 1. Posizionati nella directory dell'applicazione:
    ```powershell
@@ -129,7 +129,7 @@ Ogni pacchetto inviato e ricevuto tramite `hid_send_feature_report` / `hid_get_f
 
 ---
 
-## ⌨️ Tasti Rapidi Globali Predefiniti
+## Tasti Rapidi Globali Predefiniti
 
 Tutte le scorciatoie funzionano anche quando l'app è minimizzata o durante una sessione di gioco a schermo intero:
 - **`F6`**: Attiva / Disattiva l'Autoclicker.
@@ -139,7 +139,7 @@ Tutte le scorciatoie funzionano anche quando l'app è minimizzata o durante una 
 
 ---
 
-## ⚠️ Limiti Noti e Risoluzione Errori
+## Limiti Noti e Risoluzione Errori
 
 1. **Razer Synapse in Esecuzione**:
    - Se il software proprietario Razer Synapse 3 o 4 è in esecuzione in background con i suoi servizi di telemetria, potrebbe bloccare l'interfaccia USB HID con accesso esclusivo.
@@ -148,6 +148,50 @@ Tutte le scorciatoie funzionano anche quando l'app è minimizzata o durante una 
    - Alcuni giochi competitivi con driver anti-cheat a livello kernel bloccano gli eventi sintetici di `SendInput` generati da processi a priorità normale o gli hook `WH_MOUSE_LL`.
    - *Soluzione*: Esegui l'applicazione con **"Esegui come Amministratore"** (tasto destro sul prompt o PowerShell) per dare al processo la medesima priorità del gioco.
 3. **Consumo Batteria con Polling Rate a 1000 Hz**:
-   - La frequenza di aggiornamento a 1000 Hz garantisce la massima reattività (1 ms), ma consuma la batteria AA del Viper V3 circa 3 volte più rapidamente rispetto a 500 Hz o 250 Hz.
+   - La frequenza di aggiornamento a 1000 Hz garantisce la massima reattività (1 ms), ma consuma la batteria AA del Viper V3 più rapidamente rispetto a 500 Hz o 125 Hz.
 4. **Modalità Sleep del Mouse**:
    - Quando il mouse entra in standby per inattività, il controller wireless potrebbe non rispondere immediatamente alla richiesta di batteria fino al primo movimento che risveglia il sensore.
+
+---
+
+## Port Rust (`razer-controller-rs/`)
+
+L'applicazione è stata ricostruita in Rust da zero (GUI egui/eframe, hidapi, SendInput, hook `WH_MOUSE_LL`).
+Usa lo stesso file `settings.json` e lo stesso protocollo hardware della vecchia app Python.
+La UI riprende la vecchia veste nera e verde Razer: sfondo scuro, accento `#00FF66`, card arrotondate ed emoji nelle sezioni.
+Il collegamento USB usa `hidapi`, la stessa libreria della vecchia app, con verifica della frequenza e diagnostica.
+
+La pagina Polling rate offre solo 125, 500 e 1000 Hz, perché il Viper V3 HyperSpeed non supporta 250 Hz. Dopo ogni modifica l'app rilegge la frequenza dal mouse e mostra il valore reale; se il mouse non la applica, compare un errore.
+
+```powershell
+cd razer-controller-rs
+cargo run --release
+```
+
+L'eseguibile è in `razer-controller-rs\target\release\razer-viper-controller.exe` (oppure `target\x86_64-pc-windows-gnu\release\razer-viper-controller.exe` quando compilato con la toolchain GNU).
+Verifiche: `cargo test` e `cargo check --target x86_64-pc-windows-gnu`.
+
+Differenze note rispetto alla versione Python:
+- L'icona nella system tray e le notifiche native Windows non sono incluse: alla chiusura l'app termina e ferma autoclicker, macro e hook.
+- Le hotkey globali usano `RegisterHotKey`: sono supportati i tasti da `F1` a `F12` (i valori predefiniti F6/F7/F9/F10 funzionano).
+- Su sistemi diversi da Windows la GUI si avvia in modalità software, senza HID né hook.
+
+### Aprire l'app dalla ricerca di Windows
+
+Esegui una sola volta lo script di installazione:
+
+```powershell
+cd razer-controller-rs
+powershell -ExecutionPolicy Bypass -File .\installa.ps1
+```
+
+Lo script compila la versione release, copia l'app in `%LOCALAPPDATA%\Programs\RazerController` e crea il collegamento **Razer Viper V3 Controller** nel menu Start.
+Dopo questo passaggio, digita `Razer` nella ricerca di Windows per aprire l'app.
+
+Per rimuovere app e collegamento:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\disinstalla.ps1
+```
+
+Il file `settings.json` resta nella cartella di installazione.
