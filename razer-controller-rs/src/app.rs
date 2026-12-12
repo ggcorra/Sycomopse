@@ -14,7 +14,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use crate::views::ui::{nav_row, secondary_button, status_dot};
+use crate::ui::theme::tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -175,6 +175,9 @@ pub struct App {
     pub(crate) polling: i32,
     pub(crate) polling_status: String,
     pub(crate) polling_status_ok: bool,
+    /// Ultimi valori confermati dal mouse (None = mai letti).
+    pub(crate) device_dpi: Option<i32>,
+    pub(crate) device_polling: Option<i32>,
     pub(crate) active_profile: String,
     pub(crate) profiles: Vec<String>,
     pub(crate) remap: Map<String, Value>,
@@ -285,6 +288,8 @@ impl App {
             polling,
             polling_status: "Lettura della frequenza dal mouse in corso...".into(),
             polling_status_ok: true,
+            device_dpi: None,
+            device_polling: None,
             active_profile,
             profiles,
             remap,
@@ -357,6 +362,8 @@ impl App {
                             let _ = self.dev_tx.send(DevCmd::SetPolling(self.polling));
                         }
                     } else {
+                        self.device_dpi = None;
+                        self.device_polling = None;
                         let short = truncate_chars(&message, 70);
                         self.dpi_status = format!("Non connesso ({short})");
                         self.dpi_status_ok = false;
@@ -393,12 +400,14 @@ impl App {
                     }
                 }
                 DevEvent::DpiApplied(value) => {
+                    self.device_dpi = Some(value);
                     if self.device_connected {
                         self.dpi_status = format!("DPI {value} applicato al mouse.");
                         self.dpi_status_ok = true;
                     }
                 }
                 DevEvent::PollingApplied(rate) => {
+                    self.device_polling = Some(rate);
                     self.polling = normalize_polling(rate);
                     if self.device_connected {
                         self.polling_status =
@@ -744,236 +753,112 @@ impl App {
         }
     }
 
-    pub(crate) fn toggle_theme(&mut self, ctx: &egui::Context) {
-        let new_theme = if self.settings.theme() == "light" {
-            "dark"
-        } else {
-            "light"
+    /// Vero quando un valore mostrato differisce da quello confermato dal mouse.
+    pub(crate) fn is_dirty(&self) -> bool {
+        if !self.device_connected {
+            return false;
+        }
+        let dpi = self.device_dpi.is_some_and(|value| value != self.dpi);
+        let polling = self.device_polling.is_some_and(|value| value != self.polling);
+        dpi || polling
+    }
+
+    /// Invia al mouse i valori correnti. Non scrive il file delle impostazioni.
+    pub(crate) fn write_to_device(&mut self) {
+        if !self.device_connected {
+            self.toast = Some((
+                "Mouse non collegato: valori salvati solo in locale.".into(),
+                Instant::now(),
+            ));
+            return;
+        }
+        let _ = self.dev_tx.send(DevCmd::SetDpi(self.dpi));
+        let _ = self.dev_tx.send(DevCmd::SetPolling(self.polling));
+        self.dpi_status = format!("Invio di {} DPI al mouse.", self.dpi);
+        self.polling_status = format!("Invio di {} Hz al mouse.", self.polling);
+        self.dpi_status_ok = true;
+        self.polling_status_ok = true;
+        self.toast = Some(("Scrittura dei valori sul mouse.".into(), Instant::now()));
+    }
+
+    /// Riporta DPI e polling ai valori confermati dal mouse.
+    pub(crate) fn revert_to_device(&mut self) {
+        if !self.device_connected {
+            self.toast = Some((
+                "Mouse non collegato: nessun valore da ripristinare.".into(),
+                Instant::now(),
+            ));
+            return;
+        }
+        let Some(dpi) = self.device_dpi else {
+            self.toast = Some((
+                "Il mouse non ha ancora riportato i DPI.".into(),
+                Instant::now(),
+            ));
+            return;
         };
-        self.settings.set_theme(new_theme);
-        self.colors = Colors::from_name(new_theme);
-        theme::apply(ctx, &self.colors);
+        let polling = self.device_polling.unwrap_or(self.polling);
+        self.dpi = dpi;
+        self.dpi_slider = dpi.clamp(100, 10000);
+        self.polling = polling;
+        self.pending_dpi = None;
+        self.settings.update_active_profile("dpi", json!(dpi));
+        self.settings
+            .update_active_profile("polling_rate", json!(polling));
+        self.dpi_status = format!("DPI {dpi} confermato dal mouse.");
+        self.polling_status = format!("Frequenza {polling} Hz confermata dal mouse.");
+        self.dpi_status_ok = true;
+        self.polling_status_ok = true;
+        self.toast = Some(("Valori riportati a quelli del mouse.".into(), Instant::now()));
+    }
+
+    /// Scorciatoie: 1-5 cambiano sezione, Ctrl+S scrive, Ctrl+Z ripristina.
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        let keys = [
+            egui::Key::Num1,
+            egui::Key::Num2,
+            egui::Key::Num3,
+            egui::Key::Num4,
+            egui::Key::Num5,
+        ];
+        let (write, revert, section) = ctx.input(|input| {
+            let command = input.modifiers.command;
+            let mut section = None;
+            for (index, key) in keys.iter().enumerate() {
+                if input.key_pressed(*key) {
+                    section = Some(index);
+                    break;
+                }
+            }
+            (
+                command && input.key_pressed(egui::Key::S),
+                command && input.key_pressed(egui::Key::Z),
+                section,
+            )
+        });
+        if let Some(index) = section {
+            self.page = match index {
+                0 => Page::Dpi,
+                1 => Page::Polling,
+                2 => Page::Remap,
+                3 => Page::Macro,
+                _ => Page::Battery,
+            };
+        }
+        if write {
+            self.write_to_device();
+        }
+        if revert {
+            self.revert_to_device();
+        }
     }
 
     // ---------------------------------------------------------------------
     // LAYOUT
     // ---------------------------------------------------------------------
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
-        let c = self.colors;
-        let full = ui.max_rect();
-
-        ui.add_space(20.0);
-        ui.horizontal(|ui| {
-            ui.add_space(18.0);
-            ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new("RAZER CONTROL")
-                        .size(17.0)
-                        .strong()
-                        .color(c.accent),
-                );
-                ui.add_space(1.0);
-                ui.label(
-                    egui::RichText::new("VIPER V3 HYPERSPEED")
-                        .size(9.5)
-                        .strong()
-                        .color(c.text_tertiary),
-                );
-            });
-        });
-        ui.add_space(22.0);
-        ui.horizontal(|ui| {
-            ui.add_space(18.0);
-            ui.label(
-                egui::RichText::new("MENU")
-                    .size(9.5)
-                    .strong()
-                    .color(c.text_tertiary),
-            );
-        });
-        ui.add_space(8.0);
-
-        let items = [
-            ("🎯  DPI & Profili", Page::Dpi),
-            ("⚡  Polling Rate", Page::Polling),
-            ("🖱️  Rimappatura Tasti", Page::Remap),
-            ("🎬  Macro & Autoclicker", Page::Macro),
-            ("🔋  Batteria & Info", Page::Battery),
-        ];
-
-        ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            ui.vertical(|ui| {
-                ui.set_width((ui.available_width() - 10.0).max(0.0));
-                for (label, page) in items {
-                    if nav_row(ui, &c, label, self.page == page) {
-                        self.page = page;
-                    }
-                    ui.add_space(3.0);
-                }
-            });
-        });
-
-        let remaining = (ui.available_height() - 76.0).max(12.0);
-        ui.add_space(remaining);
-        ui.horizontal(|ui| {
-            ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.set_width((ui.available_width() - 12.0).max(0.0));
-                let label = if c.dark { "☀️ Tema chiaro" } else { "🌙 Tema scuro" };
-                if secondary_button(ui, &c, label).clicked() {
-                    self.toggle_theme(ui.ctx());
-                }
-                ui.add_space(6.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("v2.0.0")
-                            .size(9.5)
-                            .color(c.text_tertiary),
-                    );
-                });
-            });
-        });
-        ui.add_space(10.0);
-
-        ui.painter().vline(
-            full.right() - 0.5,
-            full.y_range(),
-            egui::Stroke::new(1.0_f32, c.border),
-        );
-    }
-
-    fn topbar(&mut self, ui: &mut egui::Ui) {
-        let c = self.colors;
-        let full = ui.max_rect();
-        ui.horizontal_centered(|ui| {
-            ui.add_space(18.0);
-            let (color, text) = if self.device_connected {
-                (c.green, "Connesso · 2.4 GHz HyperSpeed".to_string())
-            } else if self.device_connecting {
-                (c.orange, "Ricerca hardware...".to_string())
-            } else {
-                (c.red, "Modalità software".to_string())
-            };
-
-            egui::Frame::NONE
-                .fill(egui::Color32::from_rgba_unmultiplied(
-                    color.r(),
-                    color.g(),
-                    color.b(),
-                    20,
-                ))
-                .stroke(egui::Stroke::new(
-                    1.0_f32,
-                    egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
-                ))
-                .corner_radius(egui::CornerRadius::same(10))
-                .inner_margin(egui::Margin::symmetric(10, 4))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        status_dot(ui, color);
-                        ui.label(egui::RichText::new(text).size(11.5).strong().color(color));
-                    });
-                });
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(18.0);
-                egui::Frame::NONE
-                    .fill(c.badge_bg)
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(10, 4))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new("Profilo")
-                                    .size(10.5)
-                                    .color(c.text_tertiary),
-                            );
-                            ui.label(
-                                egui::RichText::new(&self.active_profile)
-                                    .size(11.5)
-                                    .strong()
-                                    .color(c.accent),
-                            );
-                        });
-                    });
-            });
-        });
-
-        ui.painter().hline(
-            full.x_range(),
-            full.bottom() - 0.5,
-            egui::Stroke::new(1.0_f32, c.border),
-        );
-    }
-
-    fn statusbar(&mut self, ui: &mut egui::Ui) {
-        let c = self.colors;
-        let (dot, text) = if self.device_connected {
-            (c.green, format!("{} connesso", self.device_product))
-        } else if self.device_connecting {
-            (c.orange, "Ricerca del dispositivo".to_string())
-        } else {
-            (
-                c.red,
-                truncate_chars(&self.device_message, 90),
-            )
-        };
-
-        ui.horizontal_centered(|ui| {
-            ui.add_space(14.0);
-            status_dot(ui, dot);
-            ui.add_space(2.0);
-            ui.label(egui::RichText::new(text).size(11.0).color(c.text_secondary));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(14.0);
-                ui.label(
-                    egui::RichText::new(format!("Polling {} Hz", self.polling))
-                        .size(11.0)
-                        .color(c.text_secondary),
-                );
-                ui.add_space(16.0);
-                ui.label(
-                    egui::RichText::new(format!("DPI {}", self.dpi))
-                        .size(11.0)
-                        .color(c.text_secondary),
-                );
-            });
-        });
-    }
-
-    fn content(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin {
-                        left: 32,
-                        right: 32,
-                        top: 26,
-                        bottom: 32,
-                    })
-                    .show(ui, |ui| {
-                        let available = ui.available_width();
-                        let width = available.min(940.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 0.0;
-                            ui.add_space(((available - width) * 0.5).max(0.0));
-                            ui.vertical(|ui| {
-                                ui.set_width(width);
-                                match self.page {
-                                    Page::Dpi => self.page_dpi(ui),
-                                    Page::Polling => self.page_polling(ui),
-                                    Page::Remap => self.page_remap(ui),
-                                    Page::Macro => self.page_macro(ui),
-                                    Page::Battery => self.page_battery(ui),
-                                }
-                            });
-                        });
-                    });
-            });
-    }
-
     fn show_toast(&mut self, ctx: &egui::Context) {
         let Some((text, at)) = self.toast.clone() else {
             return;
@@ -987,15 +872,18 @@ impl App {
             .show(ctx, |ui| {
                 egui::Frame::NONE
                     .fill(self.colors.group_bg)
-                    .stroke(egui::Stroke::new(1.0_f32, self.colors.border))
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::symmetric(16, 10))
+                    .stroke(egui::Stroke::new(tokens::BORDER_WIDTH, self.colors.border))
+                    .corner_radius(egui::CornerRadius::same(tokens::RADIUS_LG as u8))
+                    .inner_margin(egui::Margin::symmetric(
+                        tokens::PAD_PANEL as i8,
+                        tokens::GAP_ROW as i8,
+                    ))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            status_dot(ui, self.colors.accent);
+                            crate::ui::widgets::status_led(ui, self.colors.accent);
                             ui.label(
                                 egui::RichText::new(text)
-                                    .size(12.5)
+                                    .font(crate::ui::theme::font_label())
                                     .color(self.colors.text),
                             );
                         });
@@ -1011,48 +899,16 @@ impl eframe::App for App {
         self.tick_battery();
         self.tick_pending_dpi();
         self.refresh_ac_state();
+        self.shortcuts(ctx);
 
-        let c = self.colors;
-        let page = self.page;
-
-        egui::TopBottomPanel::bottom("status_bar")
-            .exact_height(28.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(c.window_bg)
-                    .inner_margin(egui::Margin::ZERO)
-                    .stroke(egui::Stroke::new(1.0_f32, c.border)),
-            )
-            .show(ctx, |ui| self.statusbar(ui));
-
-        egui::SidePanel::left("sidebar")
-            .exact_width(228.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::NONE
-                    .fill(c.sidebar_bg)
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| self.sidebar(ui));
-
-        egui::TopBottomPanel::top("topbar")
-            .exact_height(50.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(c.topbar_bg)
-                    .inner_margin(egui::Margin::ZERO),
-            )
-            .show(ctx, |ui| self.topbar(ui));
-
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(c.window_bg))
-            .show(ctx, |ui| self.content(ui));
-
-        let _ = page;
+        crate::ui::shell::draw(self, ctx);
         self.modals_ui(ctx);
         self.show_toast(ctx);
 
-        ctx.request_repaint_after(Duration::from_millis(100));
+        // Un risveglio al secondo riceve gli eventi del worker hardware e la
+        // batteria; piu' frequente solo quando c'e' qualcosa da mostrare.
+        let busy = self.toast.is_some() || self.device_connecting || self.pending_dpi.is_some();
+        ctx.request_repaint_after(Duration::from_millis(if busy { 250 } else { 1000 }));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1078,6 +934,9 @@ mod tests {
         let mut app = App::build(settings);
 
         let ctx = egui::Context::default();
+        // I font devono essere registrati prima del primo frame.
+        theme::install_fonts(&ctx);
+        theme::apply(&ctx, &app.colors);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
@@ -1095,20 +954,7 @@ mod tests {
         ] {
             app.page = page;
             let _ = ctx.run(input.clone(), |ctx| {
-                egui::TopBottomPanel::bottom("test_status").show(ctx, |ui| app.statusbar(ui));
-                egui::SidePanel::left("test_sidebar").show(ctx, |ui| app.sidebar(ui));
-                egui::TopBottomPanel::top("test_topbar").show(ctx, |ui| app.topbar(ui));
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        match app.page {
-                            Page::Dpi => app.page_dpi(ui),
-                            Page::Polling => app.page_polling(ui),
-                            Page::Remap => app.page_remap(ui),
-                            Page::Macro => app.page_macro(ui),
-                            Page::Battery => app.page_battery(ui),
-                        }
-                    });
-                });
+                crate::ui::shell::draw(&mut app, ctx);
                 app.modals_ui(ctx);
                 app.show_toast(ctx);
             });

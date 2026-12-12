@@ -160,6 +160,9 @@ impl Settings {
             .to_string()
     }
 
+    /// Il tema chiaro non esiste piu': il setter resta per compatibilita' con
+    /// i file salvati e viene usato nelle prove.
+    #[allow(dead_code)]
     pub fn set_theme(&mut self, theme: &str) {
         self.data["theme"] = json!(theme);
         self.save();

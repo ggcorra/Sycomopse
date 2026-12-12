@@ -10,8 +10,6 @@ mod protocol;
 mod recorder;
 mod settings;
 mod theme;
-// Fase 1: tema e widget pronti; le viste li adottano dalla Fase 2.
-#[allow(dead_code)]
 mod ui;
 mod views;
 

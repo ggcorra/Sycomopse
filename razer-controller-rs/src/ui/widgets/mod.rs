@@ -1,4 +1,9 @@
 //! Widget custom del tema industriale.
+//!
+//! Fase 2: lo shell usa pulsanti, LED, righe e valori numerici. Slider,
+//! segmenti e indicatori di modifica arrivano nelle viste della Fase 4: fino
+//! ad allora restano qui, pronti, senza generare avvisi.
+#![allow(dead_code, unused_imports)]
 
 mod action_button;
 mod inspector_row;

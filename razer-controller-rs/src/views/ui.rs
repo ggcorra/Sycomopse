@@ -296,11 +296,6 @@ pub fn pill(ui: &mut Ui, c: &Colors, text: &str, fg: Color32, bg: Color32) {
         });
 }
 
-pub fn status_dot(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 4.0, color);
-}
-
 pub fn slider_i32(
     ui: &mut Ui,
     c: &Colors,
@@ -363,37 +358,6 @@ pub fn progress_bar(ui: &mut Ui, c: &Colors, fraction: f32, color: Color32) {
         ui.painter()
             .rect_filled(fill, CornerRadius::same(5), color);
     }
-}
-
-pub fn nav_row(ui: &mut Ui, c: &Colors, label: &str, selected: bool) -> bool {
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
-
-    if selected {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(8), c.nav_active_bg);
-        ui.painter().rect_filled(
-            egui::Rect::from_center_size(
-                egui::pos2(rect.left() + 8.0, rect.center().y),
-                Vec2::new(3.0, 16.0),
-            ),
-            CornerRadius::same(2),
-            c.accent,
-        );
-    } else if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(8), c.control_hover);
-    }
-
-    ui.painter().text(
-        egui::pos2(rect.left() + 18.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(13.5),
-        if selected { c.accent } else { c.text_secondary },
-    );
-
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
 pub fn format_config_text(cfg: &Value) -> String {
