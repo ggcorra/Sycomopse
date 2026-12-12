@@ -201,6 +201,8 @@ pub struct App {
 
     mappings: Arc<RwLock<Value>>,
     hook: HookHandle,
+    /// Icona nell'area di notifica attiva.
+    tray_active: bool,
 
     pub(crate) battery: Option<(u8, u8, bool)>,
     pub(crate) notify_enabled: bool,
@@ -216,8 +218,13 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         ui_theme::install_fonts(&cc.egui_ctx);
-        let app = Self::build(settings);
+        let mut app = Self::build(settings);
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
+        app.tray_active = crate::tray::start(
+            cc.egui_ctx.clone(),
+            app.tx.clone(),
+            crate::build_icon(),
+        );
         app
     }
 
@@ -314,6 +321,7 @@ impl App {
 
             mappings,
             hook,
+            tray_active: false,
 
             battery: None,
             notify_enabled,
@@ -465,6 +473,10 @@ impl App {
                         Instant::now(),
                     ));
                 }
+                AppEvent::TrayOpen => {
+                    // La finestra e' gia' stata mostrata dal thread dell'icona.
+                }
+                AppEvent::TrayQuit => self.quit_now(),
             }
         }
     }
@@ -901,8 +913,28 @@ impl App {
     }
 }
 
+impl App {
+    /// Chiusura totale: ferma i thread e termina il processo.
+    fn quit_now(&mut self) -> ! {
+        self.autoclicker.stop();
+        self.player.stop();
+        self.recorder = None;
+        self.hook.stop();
+        let _ = self.dev_tx.send(DevCmd::Shutdown);
+        std::thread::sleep(Duration::from_millis(120));
+        crate::tray::exit_now()
+    }
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // La X non chiude: manda l'app nell'area di notifica. Il menu
+        // dell'icona ha la voce "Chiudi", che termina il processo.
+        if self.tray_active && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            crate::tray::hide_window();
+        }
+
         self.drain_device_events();
         self.drain_app_events();
         self.tick_battery();

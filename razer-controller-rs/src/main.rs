@@ -9,6 +9,7 @@ mod input;
 mod protocol;
 mod recorder;
 mod settings;
+mod tray;
 mod ui;
 mod views;
 
@@ -53,7 +54,7 @@ fn set_pixel(buf: &mut [u8], width: usize, x: usize, y: usize, color: [u8; 4]) {
 }
 
 /// Icona generata: cerchio scuro, anello verde Razer e sagoma mouse stilizzata.
-fn build_icon() -> egui::IconData {
+pub(crate) fn build_icon() -> egui::IconData {
     let size = 64usize;
     let mut rgba = vec![0u8; size * size * 4];
     let accent = [0x00u8, 0xFF, 0x66, 0xFF];
