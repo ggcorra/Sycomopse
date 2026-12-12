@@ -8,9 +8,10 @@ mod imp {
     use serde_json::Value;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+    use std::sync::mpsc::{sync_channel, SyncSender};
     use std::sync::{Arc, Mutex, OnceLock, RwLock};
     use std::thread::sleep;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -38,6 +39,71 @@ mod imp {
     }
 
     static STATE: OnceLock<State> = OnceLock::new();
+
+    // ---------------------------------------------------------------------
+    // INIEZIONE INPUT
+    // ---------------------------------------------------------------------
+    //
+    // SendInput non parte dal callback del hook: una chiamata lenta dentro un
+    // hook a basso livello blocca la coda di input e fa rimuovere il hook da
+    // Windows, che smette di rimappare senza avvisi. Due thread dedicati
+    // mettono in fila gli eventi: cosi' due click veloci non si sovrappongono e
+    // non perdono tasti.
+    fn key_queue() -> &'static SyncSender<Vec<u16>> {
+        static QUEUE: OnceLock<SyncSender<Vec<u16>>> = OnceLock::new();
+        QUEUE.get_or_init(|| {
+            let (tx, rx) = sync_channel::<Vec<u16>>(64);
+            std::thread::spawn(move || {
+                while let Ok(vks) = rx.recv() {
+                    if !input::send_key_combo_vks(&vks) {
+                        report_blocked_input();
+                    }
+                }
+            });
+            tx
+        })
+    }
+
+    fn mouse_queue() -> &'static SyncSender<(String, String)> {
+        static QUEUE: OnceLock<SyncSender<(String, String)>> = OnceLock::new();
+        QUEUE.get_or_init(|| {
+            let (tx, rx) = sync_channel::<(String, String)>(256);
+            std::thread::spawn(move || {
+                while let Ok((button, action)) = rx.recv() {
+                    if !input::send_mouse_click(&button, &action) {
+                        report_blocked_input();
+                    }
+                }
+            });
+            tx
+        })
+    }
+
+    fn queue_keys(vks: Vec<u16>) -> bool {
+        key_queue().try_send(vks).is_ok()
+    }
+
+    fn queue_mouse(button: &str, action: &str) -> bool {
+        mouse_queue()
+            .try_send((button.to_string(), action.to_string()))
+            .is_ok()
+    }
+
+    /// Avvisa la GUI quando Windows blocca l'iniezione, al massimo ogni 5 secondi.
+    fn report_blocked_input() {
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        let Ok(mut last) = LAST.lock() else {
+            return;
+        };
+        let now = Instant::now();
+        if last.is_some_and(|at| now.duration_since(at) < Duration::from_secs(5)) {
+            return;
+        }
+        *last = Some(now);
+        if let Some(state) = STATE.get() {
+            let _ = state.tx.send(AppEvent::InputBlocked);
+        }
+    }
 
     pub struct HookHandle {
         started: bool,
@@ -256,17 +322,22 @@ mod imp {
 
             "key_combo" => {
                 if down {
-                    let keys: Vec<String> = mapping
+                    let vks: Vec<u16> = mapping
                         .get("keys")
                         .and_then(Value::as_array)
                         .map(|arr| {
                             arr.iter()
                                 .filter_map(Value::as_str)
-                                .map(str::to_string)
+                                .filter_map(input::vk_for)
                                 .collect()
                         })
                         .unwrap_or_default();
-                    std::thread::spawn(move || input::send_key_combination(&keys));
+                    // Senza tasti validi il click resta normale: il tasto non
+                    // diventa muto e l'utente vede subito che la scorciatoia e' vuota.
+                    if vks.is_empty() {
+                        return false;
+                    }
+                    return queue_keys(vks);
                 }
                 true
             }
@@ -275,14 +346,14 @@ mod imp {
                 let target = mapping
                     .get("target_button")
                     .and_then(Value::as_str)
-                    .unwrap_or("left")
-                    .to_string();
+                    .unwrap_or("left");
                 if down {
-                    input::send_mouse_click(&target, "down");
+                    queue_mouse(target, "down")
                 } else if up {
-                    input::send_mouse_click(&target, "up");
+                    queue_mouse(target, "up")
+                } else {
+                    true
                 }
-                true
             }
 
             "rapid_fire" => {
@@ -309,7 +380,7 @@ mod imp {
                     if !flag.swap(true, Ordering::SeqCst) {
                         std::thread::spawn(move || {
                             while flag.load(Ordering::SeqCst) && hook_is_running() {
-                                input::send_mouse_click(&target, "click");
+                                queue_mouse(&target, "click");
                                 sleep(Duration::from_millis(interval as u64));
                             }
                         });

@@ -12,6 +12,8 @@ pub enum AppEvent {
     PlayMacro(String),
     RecordedStep(Value),
     MacroFinished,
+    /// Windows ha rifiutato gli eventi iniettati (finestra con privilegi più alti).
+    InputBlocked,
 }
 
 pub type AppSender = Sender<AppEvent>;

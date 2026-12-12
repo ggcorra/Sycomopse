@@ -225,11 +225,21 @@ impl App {
                                 ui.add_space(tokens::GAP_ROW);
                                 caption(ui, "Scorciatoia");
                                 ui.add_space(tokens::GAP_ROW);
-                                text_field(
+                                let response = text_field(
                                     ui,
                                     &mut edit.keys,
                                     "ctrl+c oppure alt+tab",
                                     360.0,
+                                );
+                                // Il campo prende il focus da solo: chi apre la
+                                // finestra puo' scrivere subito la scorciatoia.
+                                if ui.memory(|memory| memory.focused().is_none()) {
+                                    response.request_focus();
+                                }
+                                ui.add_space(tokens::GAP_ROW * 0.5);
+                                caption(
+                                    ui,
+                                    "Lettere, numeri, frecce, F1-F24, ctrl, alt, shift, win, tab, enter, esc, spazio e segni.",
                                 );
                             }
                             4 => {
@@ -278,8 +288,9 @@ impl App {
                             if edit.to_config().is_some() {
                                 confirmed = true;
                             } else {
-                                edit.error =
-                                    Some("Inserisci almeno un tasto o una combinazione.".into());
+                                edit.error = Some(
+                                    "Scorciatoia non valida. Usa per esempio ctrl+c.".into(),
+                                );
                             }
                         }
                     }

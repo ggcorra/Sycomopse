@@ -217,8 +217,12 @@ fn execute_step(step: &Value) {
                 input::move_cursor(x as i32, y as i32);
             }
         }
-        "key_down" => input::send_key_stroke(&text(step, "key"), "down"),
-        "key_up" => input::send_key_stroke(&text(step, "key"), "up"),
+        "key_down" => {
+            input::send_key_stroke(&text(step, "key"), "down");
+        }
+        "key_up" => {
+            input::send_key_stroke(&text(step, "key"), "up");
+        }
         _ => {}
     }
 }

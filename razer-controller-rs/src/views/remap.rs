@@ -52,8 +52,16 @@ impl App {
         ui.add_space(tokens::GAP_ROW * 0.5);
         caption(
             ui,
-            "Scegli un tasto sul disegno o nell'elenco. Quando il tasto ha un'azione, l'hook Win32 sopprime il click originale.",
+            "Scegli un tasto sul disegno o nell'elenco. La scorciatoia si scrive con +, per esempio ctrl+c. Se il tasto ha un'azione, l'hook Win32 sopprime il click originale.",
         );
+        if !self.hook_running() {
+            ui.add_space(tokens::GAP_ROW * 0.5);
+            ui.label(
+                RichText::new("Hook non attivo: la rimappatura è ferma. Riavvia l'app.")
+                    .font(ui_theme::font_small())
+                    .color(theme.error),
+            );
+        }
         ui.add_space(tokens::GAP_ROW * 2.0);
 
         ui.horizontal_top(|ui| {

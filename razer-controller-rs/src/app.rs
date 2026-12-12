@@ -121,7 +121,10 @@ impl ButtonEdit {
                     .map(|key| key.trim().to_lowercase())
                     .filter(|key| !key.is_empty())
                     .collect();
-                if keys.is_empty() {
+                let known = keys
+                    .iter()
+                    .any(|key| crate::input::vk_for(key).is_some());
+                if keys.is_empty() || !known {
                     None
                 } else {
                     Some(json!({
@@ -456,6 +459,12 @@ impl App {
                 AppEvent::MacroFinished => {
                     self.playing = false;
                 }
+                AppEvent::InputBlocked => {
+                    self.toast = Some((
+                        "Windows ha bloccato i tasti inviati. Avvia l'app come amministratore.".into(),
+                        Instant::now(),
+                    ));
+                }
             }
         }
     }
@@ -745,6 +754,11 @@ impl App {
             }
             self.toast = Some((format!("Macro '{name}' eliminata"), Instant::now()));
         }
+    }
+
+    /// Vero quando il hook mouse e' installato e riceve gli eventi.
+    pub(crate) fn hook_running(&self) -> bool {
+        self.hook.is_running()
     }
 
     /// Vero quando un valore mostrato differisce da quello confermato dal mouse.
