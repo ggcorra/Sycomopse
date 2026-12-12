@@ -355,7 +355,8 @@ fn status_strip(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
                 .add(
                     ActionButton::primary("Scrivi sul dispositivo")
                         .enabled(app.device_connected)
-                        .dirty(dirty),
+                        .dirty(dirty)
+                        .min_width(150.0),
                 )
                 .clicked();
             ui.add_space(tokens::GAP_ROW * 0.5);

@@ -1,9 +1,4 @@
 //! Widget custom del tema industriale.
-//!
-//! Fase 2: lo shell usa pulsanti, LED, righe e valori numerici. Slider,
-//! segmenti e indicatori di modifica arrivano nelle viste della Fase 4: fino
-//! ad allora restano qui, pronti, senza generare avvisi.
-#![allow(dead_code, unused_imports)]
 
 mod action_button;
 mod inspector_row;
@@ -11,13 +6,11 @@ mod precision_slider;
 mod segmented;
 mod status_led;
 
-pub use action_button::{small_pill, ActionButton, ActionKind};
-pub use inspector_row::{
-    caption, hairline, inspector_row, inspector_row_hint, numeric_value, section_label,
-};
-pub use precision_slider::{PrecisionSlider, SliderResponse};
-pub use segmented::{SegmentedControl, SegmentedResponse};
-pub use status_led::{connection_led, dirty_marker, paint_status_led, progress_track, status_led};
+pub use action_button::{small_pill, ActionButton};
+pub use inspector_row::{caption, inspector_row, numeric_value, section_label};
+pub use precision_slider::PrecisionSlider;
+pub use segmented::SegmentedControl;
+pub use status_led::{connection_led, progress_track, status_led};
 
 #[cfg(test)]
 mod tests {
@@ -40,7 +33,7 @@ mod tests {
                 inspector_row(ui, "DPI", true, |ui| {
                     ui.label(egui::RichText::new("1600 DPI").font(theme::font_numeric(12.5)));
                 });
-                inspector_row_hint(ui, "Polling", "letto dal mouse", false, |ui| {
+                inspector_row(ui, "Polling", false, |ui| {
                     let _ = SegmentedControl::new(
                         "test_polling",
                         &[(1000, "1000 Hz"), (500, "500 Hz"), (125, "125 Hz")],
@@ -77,7 +70,6 @@ mod tests {
                     let _ = ui.add(ActionButton::secondary("Bloccato").enabled(false));
                     let _ = status_led(ui, theme.synced);
                     let _ = connection_led(ui, &theme, true, false);
-                    let _ = dirty_marker(ui, &theme);
                     let _ = small_pill(ui, &theme, "WRITING", theme.dirty);
                 });
 

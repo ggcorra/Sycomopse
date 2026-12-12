@@ -21,6 +21,8 @@ pub struct PrecisionSlider<'a> {
 }
 
 pub struct SliderResponse {
+    /// Risposta del binario: pronta per menu contestuali e tooltip.
+    #[allow(dead_code)]
     pub response: Response,
     pub value: i32,
     pub changed: bool,

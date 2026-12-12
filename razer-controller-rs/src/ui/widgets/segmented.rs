@@ -9,11 +9,12 @@ pub struct SegmentedControl<'a, T> {
     id: &'a str,
     options: &'a [(T, &'a str)],
     selected: Option<T>,
-    width: Option<f32>,
     enabled: bool,
 }
 
 pub struct SegmentedResponse<T> {
+    /// Risposta del contenitore: pronta per tooltip e menu contestuali.
+    #[allow(dead_code)]
     pub response: Response,
     pub selected: Option<T>,
     pub changed: bool,
@@ -25,16 +26,12 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             id,
             options,
             selected,
-            width: None,
             enabled: true,
         }
     }
 
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
+    /// Stato disabilitato del design system: pronto per i controlli bloccati.
+    #[allow(dead_code)]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
@@ -53,15 +50,15 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             };
         }
 
-        let width = self.width.unwrap_or_else(|| ui.available_width());
+        let width = ui.available_width();
         let height = tokens::CONTROL_H;
         let sense = if self.enabled {
             Sense::click()
         } else {
             Sense::hover()
         };
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(width, height), sense);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
+        let response = ui.interact(rect, ui.make_persistent_id(self.id), sense);
         let radius = CornerRadius::same(tokens::RADIUS_SM as u8);
 
         // Stato 6: disabilitato.
@@ -104,14 +101,12 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
         }
 
         // Mouse: click sul segmento.
-        if self.enabled {
-            if response.clicked() {
-                if let Some(index) = hovered_index {
-                    let value = self.options[index].0;
-                    if selected != Some(value) {
-                        selected = Some(value);
-                        changed = true;
-                    }
+        if self.enabled && response.clicked() {
+            if let Some(index) = hovered_index {
+                let value = self.options[index].0;
+                if selected != Some(value) {
+                    selected = Some(value);
+                    changed = true;
                 }
             }
         }

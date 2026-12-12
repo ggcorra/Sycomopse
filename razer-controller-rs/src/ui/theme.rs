@@ -40,7 +40,6 @@ pub mod tokens {
     // Geometria in pixel. Nessun raggio >= 10.0.
     pub const BORDER_WIDTH: f32 = 1.0;
     pub const FOCUS_WIDTH: f32 = 1.0;
-    #[allow(dead_code)] // Usata dai contenitori senza angoli della Fase 4.
     pub const RADIUS_NONE: f32 = 0.0;
     pub const RADIUS_SM: f32 = 2.0;
     pub const RADIUS_MD: f32 = 4.0;
@@ -72,8 +71,7 @@ pub mod tokens {
     pub const SIZE_NUMERIC: f32 = 12.5;
     pub const SIZE_SMALL: f32 = 10.5;
 
-    // Transizioni consentite: le usano i controlli della Fase 4.
-    #[allow(dead_code)]
+    // Transizioni consentite.
     pub const FADE_SECS: f32 = 0.13;
 }
 
@@ -242,7 +240,6 @@ pub fn family_medium() -> FontFamily {
 }
 
 /// Famiglia monospaziata medium per i valori numerici.
-#[allow(dead_code)] // Adottata dalle viste della Fase 4.
 pub fn family_mono_medium() -> FontFamily {
     FontFamily::Name(FAMILY_MONO_MEDIUM.into())
 }
@@ -257,11 +254,6 @@ pub fn font_section() -> FontId {
 
 pub fn font_label() -> FontId {
     FontId::new(tokens::SIZE_LABEL, family_medium())
-}
-
-#[allow(dead_code)] // Adottata dalle viste della Fase 4.
-pub fn font_body() -> FontId {
-    FontId::new(tokens::SIZE_LABEL, FontFamily::Proportional)
 }
 
 pub fn font_numeric(size: f32) -> FontId {

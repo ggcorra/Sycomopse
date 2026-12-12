@@ -4,7 +4,7 @@ use crate::app::{App, ButtonEdit, Modal};
 use crate::ui::canvas;
 use crate::ui::theme::{self as ui_theme, tokens, Theme};
 use crate::ui::widgets::{caption, section_label, ActionButton};
-use crate::views::ui::format_config_text;
+use crate::views::format::format_config_text;
 use eframe::egui::{self, Align, Layout, RichText, UiBuilder};
 use serde_json::{json, Value};
 

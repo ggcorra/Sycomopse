@@ -9,7 +9,6 @@ mod input;
 mod protocol;
 mod recorder;
 mod settings;
-mod theme;
 mod ui;
 mod views;
 

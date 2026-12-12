@@ -152,6 +152,8 @@ impl Settings {
         }
     }
 
+    /// Il tema è unico: il campo resta nei file salvati per compatibilità.
+    #[allow(dead_code)]
     pub fn theme(&self) -> String {
         self.data
             .get("theme")
@@ -258,8 +260,7 @@ impl Settings {
             .data
             .get_mut("profiles")
             .and_then(Value::as_object_mut)
-            .map(|m| m.remove(name))
-            .flatten()
+            .and_then(|m| m.remove(name))
             .is_some();
         if removed {
             if self.active_profile_name() == name {
@@ -296,8 +297,7 @@ impl Settings {
             .data
             .get_mut("macros")
             .and_then(Value::as_object_mut)
-            .map(|m| m.remove(name))
-            .flatten()
+            .and_then(|m| m.remove(name))
             .is_some();
         if removed {
             self.save();

@@ -1,13 +1,10 @@
-//! Finestre modali in stile sheet di macOS: titolo, campi e pulsanti a destra.
+//! Finestre modali: titolo, campi e azioni di conferma.
 
 use crate::app::{App, Modal};
-use crate::views::ui::{
-    destructive_button, number_field, primary_button, secondary_button, setting_row, text_field,
-};
-use crate::theme::Colors;
-use eframe::egui::{
-    self, Align, CornerRadius, Layout, Margin, RichText, Stroke, Ui,
-};
+use crate::ui::controls::{number_field, option_row, text_field};
+use crate::ui::theme::{self as ui_theme, tokens, Theme};
+use crate::ui::widgets::{caption, inspector_row, section_label, ActionButton, SegmentedControl};
+use eframe::egui::{self, Align, Layout, RichText};
 
 const KIND_NAMES: [&str; 6] = [
     "Predefinito",
@@ -18,41 +15,45 @@ const KIND_NAMES: [&str; 6] = [
     "Cambia profilo DPI",
 ];
 
-const MOUSE_TARGETS: [(&str, &str); 5] = [
-    ("Sinistro", "left"),
-    ("Destro", "right"),
-    ("Centrale", "middle"),
-    ("Laterale 1", "x1"),
-    ("Laterale 2", "x2"),
+const MOUSE_TARGETS: [(usize, &str); 5] = [
+    (0, "Sinistro"),
+    (1, "Destro"),
+    (2, "Centrale"),
+    (3, "Laterale 1"),
+    (4, "Laterale 2"),
 ];
 
-fn buttons(
-    ui: &mut Ui,
-    c: &Colors,
+fn dialog_buttons(
+    ui: &mut egui::Ui,
+    theme: &Theme,
     confirm_label: &str,
-    confirm_enabled: bool,
-    destructive: bool,
+    enabled: bool,
 ) -> (bool, bool) {
     let mut confirmed = false;
     let mut cancelled = false;
-    ui.add_space(2.0);
-    ui.separator();
-    ui.add_space(8.0);
+
+    ui.add_space(tokens::GAP_ROW);
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        ui.cursor().top() + tokens::BORDER_WIDTH * 0.5,
+        egui::Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle),
+    );
+    ui.add_space(tokens::GAP_ROW * 1.5);
+
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let clicked = if destructive {
-                destructive_button(ui, c, confirm_label).clicked()
-            } else {
-                primary_button(ui, c, confirm_label).clicked()
-            };
-            if clicked && confirm_enabled {
+            if ui
+                .add(ActionButton::primary(confirm_label).enabled(enabled))
+                .clicked()
+            {
                 confirmed = true;
             }
-            if secondary_button(ui, c, "Annulla").clicked() {
+            if ui.add(ActionButton::secondary("Annulla")).clicked() {
                 cancelled = true;
             }
         });
     });
+
     (confirmed, cancelled)
 }
 
@@ -61,7 +62,7 @@ impl App {
         let Some(mut modal) = self.modal.take() else {
             return;
         };
-        let c = self.colors;
+        let theme = Theme::load(ctx);
         let macro_names: Vec<String> = self.macros.keys().cloned().collect();
         let step_count = self.steps.len();
         let mut confirmed = false;
@@ -81,48 +82,46 @@ impl App {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .min_width(420.0)
+            .min_width(440.0)
             .frame(
                 egui::Frame::NONE
-                    .fill(c.group_bg)
-                    .stroke(Stroke::new(1.0_f32, c.border))
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::same(22)),
+                    .fill(theme.panel)
+                    .stroke(egui::Stroke::new(
+                        tokens::BORDER_WIDTH,
+                        theme.border_active,
+                    ))
+                    .corner_radius(egui::CornerRadius::same(tokens::RADIUS_LG as u8))
+                    .inner_margin(egui::Margin::same(tokens::PAD_PANEL as i8 * 2)),
             )
             .show(ctx, |ui| {
                 ui.set_min_width(400.0);
-                let (bar, _) = ui.allocate_exact_size(
-                    egui::vec2(30.0, 3.0),
-                    egui::Sense::hover(),
+                section_label(ui, "Richiesta");
+                ui.add_space(tokens::GAP_ROW * 0.5);
+                ui.label(
+                    RichText::new(title)
+                        .font(ui_theme::font_title())
+                        .color(theme.text_primary),
                 );
-                ui.painter().rect_filled(bar, CornerRadius::same(2), c.accent);
-                ui.add_space(10.0);
-                ui.label(RichText::new(title).size(17.0).strong());
-                ui.add_space(14.0);
+                ui.add_space(tokens::GAP_ROW * 1.5);
 
                 match &mut modal {
                     Modal::NewProfile(name) => {
-                        ui.label(
-                            RichText::new("Nome del nuovo profilo")
-                                .size(12.0)
-                                .color(c.text_secondary),
-                        );
-                        ui.add_space(6.0);
-                        let response = text_field(ui, &c, name, "Per esempio: FPS", 360.0);
+                        caption(ui, "Nome del nuovo profilo");
+                        ui.add_space(tokens::GAP_ROW);
+                        let response = text_field(ui, name, "Per esempio: FPS", 360.0);
                         if ui.memory(|memory| memory.focused().is_none()) {
                             response.request_focus();
                         }
                         if name.trim().is_empty() {
-                            ui.add_space(6.0);
+                            ui.add_space(tokens::GAP_ROW);
                             ui.label(
                                 RichText::new("Il nome non può essere vuoto.")
-                                    .size(11.0)
-                                    .color(c.red),
+                                    .font(ui_theme::font_small())
+                                    .color(theme.error),
                             );
                         }
-                        ui.add_space(16.0);
                         let (ok, cancel) =
-                            buttons(ui, &c, "Crea", !name.trim().is_empty(), false);
+                            dialog_buttons(ui, &theme, "Crea", !name.trim().is_empty());
                         confirmed |= ok;
                         cancelled |= cancel;
                         if !name.trim().is_empty()
@@ -133,47 +132,36 @@ impl App {
                     }
 
                     Modal::DeleteProfile(name) => {
-                        ui.label(
-                            RichText::new(format!(
-                                "Il profilo '{name}' verrà rimosso. L'operazione non può essere annullata."
-                            ))
-                            .size(12.0)
-                            .color(c.text_secondary),
+                        caption(
+                            ui,
+                            &format!(
+                                "Il profilo '{name}' viene rimosso. L'operazione non può essere annullata."
+                            ),
                         );
-                        ui.add_space(16.0);
-                        let (ok, cancel) = buttons(ui, &c, "Elimina", true, true);
+                        let (ok, cancel) = dialog_buttons(ui, &theme, "Elimina", true);
                         confirmed |= ok;
                         cancelled |= cancel;
                     }
 
                     Modal::SaveMacro(name) => {
-                        ui.label(
-                            RichText::new("Nome della macro")
-                                .size(12.0)
-                                .color(c.text_secondary),
-                        );
-                        ui.add_space(6.0);
-                        let response = text_field(ui, &c, name, "Per esempio: Triplo click", 360.0);
+                        caption(ui, "Nome della macro");
+                        ui.add_space(tokens::GAP_ROW);
+                        let response = text_field(ui, name, "Per esempio: Triplo click", 360.0);
                         if ui.memory(|memory| memory.focused().is_none()) {
                             response.request_focus();
                         }
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(format!("Azioni nella sequenza: {step_count}"))
-                                .size(11.0)
-                                .color(c.text_secondary),
-                        );
+                        ui.add_space(tokens::GAP_ROW);
+                        caption(ui, &format!("Azioni nella sequenza: {step_count}"));
                         if name.trim().is_empty() {
-                            ui.add_space(6.0);
+                            ui.add_space(tokens::GAP_ROW);
                             ui.label(
                                 RichText::new("Il nome non può essere vuoto.")
-                                    .size(11.0)
-                                    .color(c.red),
+                                    .font(ui_theme::font_small())
+                                    .color(theme.error),
                             );
                         }
-                        ui.add_space(16.0);
                         let (ok, cancel) =
-                            buttons(ui, &c, "Salva", !name.trim().is_empty(), false);
+                            dialog_buttons(ui, &theme, "Salva", !name.trim().is_empty());
                         confirmed |= ok;
                         cancelled |= cancel;
                         if !name.trim().is_empty()
@@ -184,137 +172,116 @@ impl App {
                     }
 
                     Modal::DeleteMacro(name) => {
-                        ui.label(
-                            RichText::new(format!(
-                                "La macro '{name}' verrà rimossa. L'operazione non può essere annullata."
-                            ))
-                            .size(12.0)
-                            .color(c.text_secondary),
+                        caption(
+                            ui,
+                            &format!(
+                                "La macro '{name}' viene rimossa. L'operazione non può essere annullata."
+                            ),
                         );
-                        ui.add_space(16.0);
-                        let (ok, cancel) = buttons(ui, &c, "Elimina", true, true);
+                        let (ok, cancel) = dialog_buttons(ui, &theme, "Elimina", true);
                         confirmed |= ok;
                         cancelled |= cancel;
                     }
 
                     Modal::EditButton(edit) => {
-                        setting_row(ui, &c, "Azione", |ui| {
-                            egui::ComboBox::from_id_salt("edit_kind")
-                                .width(230.0)
-                                .selected_text(KIND_NAMES[edit.kind.min(5)])
-                                .show_ui(ui, |ui| {
-                                    for (index, name) in KIND_NAMES.iter().enumerate() {
-                                        if ui
-                                            .selectable_label(edit.kind == index, *name)
-                                            .clicked()
-                                        {
-                                            edit.kind = index;
-                                        }
-                                    }
-                                });
-                        });
+                        section_label(ui, "Azione");
+                        ui.add_space(tokens::GAP_ROW * 0.5);
+                        for (index, name) in KIND_NAMES.iter().enumerate() {
+                            if option_row(ui, &theme, name, edit.kind == index).clicked() {
+                                edit.kind = index;
+                            }
+                        }
 
                         match edit.kind {
                             1 | 3 => {
-                                ui.add_space(10.0);
-                                setting_row(ui, &c, "Pulsante", |ui| {
-                                    egui::ComboBox::from_id_salt("edit_target")
-                                        .width(180.0)
-                                        .selected_text(MOUSE_TARGETS[edit.target.min(4)].0)
-                                        .show_ui(ui, |ui| {
-                                            for (index, (label, _)) in
-                                                MOUSE_TARGETS.iter().enumerate()
-                                            {
-                                                if ui
-                                                    .selectable_label(edit.target == index, *label)
-                                                    .clicked()
-                                                {
-                                                    edit.target = index;
-                                                }
-                                            }
-                                        });
-                                });
+                                ui.add_space(tokens::GAP_ROW);
+                                caption(ui, "Pulsante del mouse");
+                                ui.add_space(tokens::GAP_ROW * 0.5);
+                                let selected = if edit.target <= 4 { edit.target } else { 0 };
+                                let segmented = SegmentedControl::new(
+                                    "edit_target",
+                                    &MOUSE_TARGETS,
+                                    Some(selected),
+                                )
+                                .show(ui, &theme);
+                                if let Some(value) = segmented.selected {
+                                    edit.target = value;
+                                }
 
                                 if edit.kind == 3 {
-                                    ui.add_space(10.0);
-                                    setting_row(ui, &c, "Intervallo", |ui| {
+                                    ui.add_space(tokens::GAP_ROW);
+                                    inspector_row(ui, "Intervallo", false, |ui| {
                                         number_field(
                                             ui,
-                                            &c,
                                             &mut edit.interval,
                                             10..=1000,
-                                            " ms",
+                                            "ms",
                                             56.0,
                                         );
                                     });
                                 }
                             }
                             2 => {
-                                ui.add_space(10.0);
-                                ui.label(
-                                    RichText::new("Scorciatoia")
-                                        .size(12.0)
-                                        .color(c.text_secondary),
-                                );
-                                ui.add_space(6.0);
+                                ui.add_space(tokens::GAP_ROW);
+                                caption(ui, "Scorciatoia");
+                                ui.add_space(tokens::GAP_ROW);
                                 text_field(
                                     ui,
-                                    &c,
                                     &mut edit.keys,
                                     "ctrl+c oppure alt+tab",
                                     360.0,
                                 );
                             }
                             4 => {
-                                ui.add_space(10.0);
-                                setting_row(ui, &c, "Macro", |ui| {
-                                    let current = if edit.macro_name.is_empty() {
-                                        "Nessuna".to_string()
-                                    } else {
-                                        edit.macro_name.clone()
-                                    };
-                                    egui::ComboBox::from_id_salt("edit_macro")
-                                        .width(200.0)
-                                        .selected_text(current)
-                                        .show_ui(ui, |ui| {
-                                            if macro_names.is_empty() {
-                                                ui.label("Nessuna macro registrata");
-                                            } else {
-                                                for name in &macro_names {
-                                                    if ui
-                                                        .selectable_label(
-                                                            &edit.macro_name == name,
-                                                            name,
-                                                        )
-                                                        .clicked()
-                                                    {
-                                                        edit.macro_name = name.clone();
-                                                    }
+                                ui.add_space(tokens::GAP_ROW);
+                                caption(ui, "Macro");
+                                ui.add_space(tokens::GAP_ROW * 0.5);
+                                if macro_names.is_empty() {
+                                    caption(ui, "Nessuna macro registrata.");
+                                } else {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(150.0)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            for name in &macro_names {
+                                                if option_row(
+                                                    ui,
+                                                    &theme,
+                                                    name,
+                                                    &edit.macro_name == name,
+                                                )
+                                                .clicked()
+                                                {
+                                                    edit.macro_name = name.clone();
                                                 }
                                             }
                                         });
-                                });
+                                }
                             }
                             _ => {}
                         }
 
                         if let Some(error) = &edit.error {
-                            ui.add_space(8.0);
-                            ui.label(RichText::new(error).size(11.0).color(c.red));
+                            ui.add_space(tokens::GAP_ROW);
+                            ui.label(
+                                RichText::new(error)
+                                    .font(ui_theme::font_small())
+                                    .color(theme.error),
+                            );
                         }
 
-                        ui.add_space(16.0);
-                        let (ok, cancel) = buttons(ui, &c, "Salva", true, false);
+                        let (ok, cancel) = dialog_buttons(ui, &theme, "Salva", true);
+                        if cancel {
+                            cancelled = true;
+                        }
                         if ok {
                             if edit.to_config().is_some() {
                                 confirmed = true;
                             } else {
-                                edit.error = Some(
-                                    "Inserisci almeno un tasto o una combinazione.".into(),
-                                );
+                                edit.error =
+                                    Some("Inserisci almeno un tasto o una combinazione.".into());
                             }
                         }
-                        cancelled |= cancel;
                     }
                 }
 

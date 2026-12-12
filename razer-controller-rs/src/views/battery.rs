@@ -1,146 +1,130 @@
-//! Pagina batteria e informazioni, in stile impostazioni macOS.
+//! Pagina batteria e informazioni sul dispositivo.
 
-use crate::views::ui::{
-    group, number_field, page_header, pill, progress_bar, secondary_button, setting_row,
-    switch_row,
-};
 use crate::app::App;
-use eframe::egui::{self, Align, Color32, Layout, RichText};
-
-fn info_row(ui: &mut egui::Ui, c: &crate::theme::Colors, label: &str, value: &str) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(12.0).color(c.text_secondary));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).size(12.0).color(c.text));
-        });
-    });
-}
+use crate::ui::controls::{number_field, switch_row};
+use crate::ui::theme::{self as ui_theme, tokens, Theme};
+use crate::ui::widgets::{
+    caption, inspector_row, numeric_value, progress_track, section_label, small_pill, ActionButton,
+};
+use eframe::egui::{self, Align, Layout, RichText};
 
 impl App {
     pub(crate) fn page_battery(&mut self, ui: &mut egui::Ui) {
-        let c = self.colors;
+        let theme = Theme::load(ui.ctx());
 
         let (level, raw, charging, has_data) = match self.battery {
             Some((level, raw, charging)) => (level, raw, charging, true),
             None => (0, 0, false, false),
         };
-        let color = if level <= 20 {
-            c.red
+        let color = if !has_data {
+            theme.text_muted
+        } else if charging {
+            theme.synced
+        } else if level <= 20 {
+            theme.error
         } else if level <= 50 {
-            c.orange
+            theme.dirty
         } else {
-            c.green
+            theme.synced
         };
 
         let mut refresh = false;
         let mut notify_enabled = self.notify_enabled;
         let mut notify_threshold = self.notify_threshold;
 
-        page_header(
-            ui,
-            &c,
-            "🔋 Batteria & Info",
-            "Stato del Razer Viper V3 HyperSpeed",
-        );
-
-        group(ui, &c, Some("Stato"), |ui| {
-            ui.horizontal(|ui| {
+        section_label(ui, "Stato");
+        ui.add_space(tokens::GAP_ROW);
+        ui.horizontal(|ui| {
+            if has_data {
+                numeric_value(ui, &level.to_string(), "%", 34.0);
+            } else {
                 ui.label(
-                    RichText::new(if has_data {
-                        format!("{level}%")
-                    } else {
-                        "--".to_string()
-                    })
-                    .size(44.0)
-                    .strong()
-                    .color(color),
+                    RichText::new("--")
+                        .font(ui_theme::font_numeric(34.0))
+                        .color(theme.text_muted),
                 );
-                ui.add_space(12.0);
+            }
+            ui.add_space(tokens::GAP_ROW);
+            let (text, pill_color) = if charging {
+                ("IN CARICA", theme.synced)
+            } else if has_data {
+                ("A BATTERIA", theme.text_secondary)
+            } else {
+                ("IN ATTESA", theme.text_muted)
+            };
+            small_pill(ui, &theme, text, pill_color);
 
-                if charging {
-                    pill(
-                        ui,
-                        &c,
-                        "In ricarica",
-                        c.green,
-                        Color32::from_rgba_unmultiplied(
-                            c.green.r(),
-                            c.green.g(),
-                            c.green.b(),
-                            44,
-                        ),
-                    );
-                } else {
-                    pill(ui, &c, "A batteria", c.text_secondary, c.control_bg);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(ActionButton::secondary("Aggiorna")).clicked() {
+                    refresh = true;
                 }
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if secondary_button(ui, &c, "Aggiorna").clicked() {
-                        refresh = true;
-                    }
-                });
             });
-
-            ui.add_space(12.0);
-            progress_bar(ui, &c, level as f32 / 100.0, color);
-
-            if !has_data {
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("In attesa di lettura dal dispositivo.")
-                        .size(11.0)
-                        .color(c.text_secondary),
-                );
-            }
         });
 
-        ui.add_space(16.0);
+        ui.add_space(tokens::GAP_ROW);
+        progress_track(ui, &theme, level as f32 / 100.0, color);
+        if has_data {
+            caption(ui, &format!("Valore hardware {raw} su 255."));
+        } else {
+            caption(ui, "In attesa di lettura dal dispositivo.");
+        }
 
-        group(ui, &c, Some("Notifica di batteria scarica"), |ui| {
-            switch_row(
-                ui,
-                &c,
-                "Avvisa quando la carica scende sotto",
-                &mut notify_enabled,
-            );
-            if notify_enabled {
-                ui.add_space(8.0);
-                setting_row(ui, &c, "Soglia", |ui| {
-                    number_field(ui, &c, &mut notify_threshold, 5..=50, " %", 44.0);
-                });
-            }
-        });
+        ui.add_space(tokens::GAP_ROW * 2.0);
+        section_label(ui, "Avviso di batteria scarica");
+        ui.add_space(tokens::GAP_ROW);
+        if switch_row(
+            ui,
+            &theme,
+            "Avvisa sotto la soglia",
+            &mut notify_enabled,
+        ) {
+            // Il salvataggio avviene in fondo alla pagina.
+        }
+        if notify_enabled {
+            inspector_row(ui, "Soglia", false, |ui| {
+                number_field(ui, &mut notify_threshold, 5..=50, "%", 48.0);
+            });
+        }
 
-        ui.add_space(16.0);
-
+        ui.add_space(tokens::GAP_ROW * 2.0);
+        section_label(ui, "Informazioni");
+        ui.add_space(tokens::GAP_ROW);
         let product = self.device_product.clone();
-        group(ui, &c, Some("Informazioni"), |ui| {
-            info_row(ui, &c, "Modello", &product);
-            ui.add_space(7.0);
-            info_row(ui, &c, "Identificativi", "VID 0x1532, PID 0x00B8");
-            ui.add_space(7.0);
-            info_row(ui, &c, "Protocollo", "Feature report Razer da 90 byte");
-            ui.add_space(7.0);
-            info_row(
-                ui,
-                &c,
-                "Valore hardware",
-                &if has_data {
-                    format!("{raw} / 255 ({level}%)")
-                } else {
-                    "In attesa".to_string()
-                },
+        inspector_row(ui, "Modello", false, |ui| {
+            ui.label(
+                RichText::new(&product)
+                    .font(ui_theme::font_label())
+                    .color(theme.text_primary),
             );
-            ui.add_space(7.0);
-            info_row(
-                ui,
-                &c,
-                "Connessione",
-                if self.device_connected {
-                    "Wireless 2.4 GHz"
-                } else {
-                    "Non connesso"
-                },
+        });
+        inspector_row(ui, "Identificativi", false, |ui| {
+            caption(ui, "VID 0x1532 · PID 0x00B8");
+        });
+        inspector_row(ui, "Protocollo", false, |ui| {
+            caption(ui, "Feature report Razer da 90 byte");
+        });
+        inspector_row(ui, "Valore hardware", false, |ui| {
+            let text = if has_data {
+                format!("{raw} / 255")
+            } else {
+                "--".to_string()
+            };
+            ui.label(
+                RichText::new(text)
+                    .font(ui_theme::font_numeric(tokens::SIZE_NUMERIC))
+                    .color(theme.text_primary),
+            );
+        });
+        inspector_row(ui, "Connessione", false, |ui| {
+            let text = if self.device_connected {
+                "Wireless 2.4 GHz"
+            } else {
+                "Non connesso"
+            };
+            ui.label(
+                RichText::new(text)
+                    .font(ui_theme::font_label())
+                    .color(theme.text_primary),
             );
         });
 

@@ -7,14 +7,12 @@ use crate::hook::{start_hook, HookHandle};
 use crate::input::function_key_vk;
 use crate::recorder::{start_recorder, RecorderHandle};
 use crate::settings::Settings;
-use crate::theme::{self, Colors};
+use crate::ui::theme::{self as ui_theme, tokens};
 use eframe::egui;
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
-
-use crate::ui::theme::tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -154,7 +152,6 @@ pub enum Modal {
 
 pub struct App {
     pub(crate) settings: Settings,
-    pub(crate) colors: Colors,
     pub(crate) page: Page,
     pub(crate) toast: Option<(String, Instant)>,
 
@@ -215,15 +212,13 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
-        theme::install_fonts(&cc.egui_ctx);
+        ui_theme::install_fonts(&cc.egui_ctx);
         let app = Self::build(settings);
-        theme::apply(&cc.egui_ctx, &app.colors);
+        ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
         app
     }
 
     fn build(settings: Settings) -> Self {
-        let colors = Colors::from_name(&settings.theme());
-
         let profiles = settings.profile_names();
         let active_profile = settings.active_profile_name();
         let profile = settings.profile(&active_profile);
@@ -267,7 +262,6 @@ impl App {
 
         App {
             settings,
-            colors,
             page: Page::Dpi,
             toast: None,
 
@@ -867,12 +861,13 @@ impl App {
             self.toast = None;
             return;
         }
+        let theme = ui_theme::Theme::load(ctx);
         egui::Area::new(egui::Id::new("app_toast"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -38.0])
             .show(ctx, |ui| {
                 egui::Frame::NONE
-                    .fill(self.colors.group_bg)
-                    .stroke(egui::Stroke::new(tokens::BORDER_WIDTH, self.colors.border))
+                    .fill(theme.panel)
+                    .stroke(egui::Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle))
                     .corner_radius(egui::CornerRadius::same(tokens::RADIUS_LG as u8))
                     .inner_margin(egui::Margin::symmetric(
                         tokens::PAD_PANEL as i8,
@@ -880,11 +875,11 @@ impl App {
                     ))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            crate::ui::widgets::status_led(ui, self.colors.accent);
+                            crate::ui::widgets::status_led(ui, theme.accent);
                             ui.label(
                                 egui::RichText::new(text)
-                                    .font(crate::ui::theme::font_label())
-                                    .color(self.colors.text),
+                                    .font(ui_theme::font_label())
+                                    .color(theme.text_primary),
                             );
                         });
                     });
@@ -917,75 +912,6 @@ impl eframe::App for App {
         self.recorder = None;
         self.hook.stop();
         let _ = self.dev_tx.send(DevCmd::Shutdown);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn renders_all_pages_without_panicking() {
-        let path = std::env::temp_dir().join(format!(
-            "razer_settings_test_{}.json",
-            std::process::id()
-        ));
-        let settings = Settings::load(path.clone());
-        let mut app = App::build(settings);
-
-        let ctx = egui::Context::default();
-        // I font devono essere registrati prima del primo frame.
-        theme::install_fonts(&ctx);
-        theme::apply(&ctx, &app.colors);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::pos2(0.0, 0.0),
-                egui::vec2(1020.0, 680.0),
-            )),
-            ..Default::default()
-        };
-
-        for page in [
-            Page::Dpi,
-            Page::Polling,
-            Page::Remap,
-            Page::Macro,
-            Page::Battery,
-        ] {
-            app.page = page;
-            let _ = ctx.run(input.clone(), |ctx| {
-                crate::ui::shell::draw(&mut app, ctx);
-                app.modals_ui(ctx);
-                app.show_toast(ctx);
-            });
-        }
-
-        let modals = [
-            Modal::NewProfile(String::new()),
-            Modal::NewProfile("FPS".to_string()),
-            Modal::DeleteProfile("Gaming".to_string()),
-            Modal::SaveMacro(String::new()),
-            Modal::DeleteMacro("Esempio Rapid Fire".to_string()),
-            Modal::EditButton(ButtonEdit::from_config(
-                "button_x1",
-                &serde_json::json!({
-                    "type": "key_combo",
-                    "keys": ["ctrl", "c"],
-                    "label": "Copia"
-                }),
-                &[],
-            )),
-        ];
-
-        for modal in modals {
-            app.modal = Some(modal);
-            let _ = ctx.run(input.clone(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |_ui| {});
-                app.modals_ui(ctx);
-            });
-        }
-
-        let _ = std::fs::remove_file(path);
     }
 }
 
@@ -1171,5 +1097,74 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_all_pages_without_panicking() {
+        let path = std::env::temp_dir().join(format!(
+            "razer_settings_test_{}.json",
+            std::process::id()
+        ));
+        let settings = Settings::load(path.clone());
+        let mut app = App::build(settings);
+
+        let ctx = egui::Context::default();
+        // I font devono essere registrati prima del primo frame.
+        ui_theme::install_fonts(&ctx);
+        ui_theme::apply_industrial_theme(&ctx, &ui_theme::Theme::resolved());
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(1020.0, 680.0),
+            )),
+            ..Default::default()
+        };
+
+        for page in [
+            Page::Dpi,
+            Page::Polling,
+            Page::Remap,
+            Page::Macro,
+            Page::Battery,
+        ] {
+            app.page = page;
+            let _ = ctx.run(input.clone(), |ctx| {
+                crate::ui::shell::draw(&mut app, ctx);
+                app.modals_ui(ctx);
+                app.show_toast(ctx);
+            });
+        }
+
+        let modals = [
+            Modal::NewProfile(String::new()),
+            Modal::NewProfile("FPS".to_string()),
+            Modal::DeleteProfile("Gaming".to_string()),
+            Modal::SaveMacro(String::new()),
+            Modal::DeleteMacro("Esempio Rapid Fire".to_string()),
+            Modal::EditButton(ButtonEdit::from_config(
+                "button_x1",
+                &serde_json::json!({
+                    "type": "key_combo",
+                    "keys": ["ctrl", "c"],
+                    "label": "Copia"
+                }),
+                &[],
+            )),
+        ];
+
+        for modal in modals {
+            app.modal = Some(modal);
+            let _ = ctx.run(input.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |_ui| {});
+                app.modals_ui(ctx);
+            });
+        }
+
+        let _ = std::fs::remove_file(path);
     }
 }

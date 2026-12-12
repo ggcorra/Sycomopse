@@ -1,7 +1,7 @@
 //! Indicatore hardware: cerchio pieno, nessun alone.
 
 use crate::ui::theme::{tokens, Theme};
-use eframe::egui::{self, Color32, Pos2, Response, Sense, Ui, Vec2};
+use eframe::egui::{self, Color32, Response, Sense, Ui, Vec2};
 
 /// Dipinge un LED da 6.0 px senza blur e riserva il suo spazio.
 pub fn status_led(ui: &mut Ui, color: Color32) -> Response {
@@ -9,21 +9,6 @@ pub fn status_led(ui: &mut Ui, color: Color32) -> Response {
         ui.allocate_exact_size(Vec2::splat(tokens::LED_DIAMETER), Sense::hover());
     ui.painter()
         .circle_filled(rect.center(), tokens::LED_DIAMETER * 0.5, color);
-    response
-}
-
-/// Dipinge un LED su un centro già calcolato (per canvas e righe custom).
-pub fn paint_status_led(ui: &Ui, center: Pos2, color: Color32) {
-    ui.painter()
-        .circle_filled(center, tokens::LED_DIAMETER * 0.5, color);
-}
-
-/// Quadratino da 4.0 px per le modifiche non ancora scritte al dispositivo.
-pub fn dirty_marker(ui: &mut Ui, theme: &Theme) -> Response {
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::splat(tokens::DIRTY_DOT), Sense::hover());
-    ui.painter()
-        .circle_filled(rect.center(), tokens::DIRTY_DOT * 0.5, theme.dirty);
     response
 }
 

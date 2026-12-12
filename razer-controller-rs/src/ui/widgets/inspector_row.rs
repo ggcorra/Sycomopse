@@ -37,48 +37,6 @@ pub fn inspector_row<R>(
     inner
 }
 
-/// Riga con didascalia secondaria sotto l'etichetta.
-pub fn inspector_row_hint<R>(
-    ui: &mut Ui,
-    label: &str,
-    hint: &str,
-    dirty: bool,
-    add: impl FnOnce(&mut Ui) -> R,
-) -> R {
-    let theme = Theme::load(ui.ctx());
-    let inner = ui
-        .horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new(label)
-                        .font(theme::font_label())
-                        .color(theme.text_primary),
-                );
-                ui.label(
-                    egui::RichText::new(hint)
-                        .font(theme::font_small())
-                        .color(theme.text_secondary),
-                );
-            });
-            if dirty {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::Vec2::splat(tokens::DIRTY_DOT),
-                    egui::Sense::hover(),
-                );
-                ui.painter().circle_filled(
-                    rect.center(),
-                    tokens::DIRTY_DOT * 0.5,
-                    theme.dirty,
-                );
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-        })
-        .inner;
-
-    hairline(ui);
-    inner
-}
-
 /// Filo orizzontale da 1.0 px: unico separatore tra le righe.
 pub fn hairline(ui: &mut Ui) {
     let theme = Theme::load(ui.ctx());

@@ -30,9 +30,13 @@ razer-controller-rs/
     ├── recorder.rs             # Registrazione di macro
     ├── events.rs               # Comandi e eventi tra UI e thread del dispositivo
     ├── settings.rs             # Lettura e scrittura di settings.json
-    ├── theme.rs                # Ponte verso il tema
-    ├── ui/                     # Tema tipizzato e widget custom
-    └── views/                  # Pagine: DPI, polling, batteria, macro, rimappatura
+    ├── ui/
+    │   ├── theme.rs            # Token del tema e famiglie di font
+    │   ├── shell.rs            # Rail, stage, inspector e status strip
+    │   ├── canvas.rs           # Disegno del mouse con i pin numerati
+    │   ├── controls.rs         # Campi, interruttori e righe selezionabili
+    │   └── widgets/            # Pulsanti, slider, segmenti, LED e righe
+    └── views/                  # Pagine e finestre modali
 ```
 
 ---
