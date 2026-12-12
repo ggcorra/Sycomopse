@@ -47,12 +47,19 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(850, 580)
 
         # Inizializzazione motori macro e remapping
+        ac_cfg = self.settings.data.get("autoclicker", {})
         self.autoclicker = AutoClicker(
-            interval_ms=self.settings.data["autoclicker"]["interval_ms"],
-            randomize=self.settings.data["autoclicker"]["randomize"],
-            jitter_ms=self.settings.data["autoclicker"]["random_jitter_ms"],
-            button=self.settings.data["autoclicker"]["button"],
-            on_state_change=self._on_autoclicker_state_changed
+            interval_ms=ac_cfg.get("interval_ms", 50),
+            randomize=ac_cfg.get("randomize", True),
+            jitter_ms=ac_cfg.get("random_jitter_ms", 10),
+            button=ac_cfg.get("button", "left"),
+            mode=ac_cfg.get("mode", "toggle"),
+            human_mode=ac_cfg.get("human_mode", "gaussian"),
+            hold_duration_ms=ac_cfg.get("hold_duration_ms", 5),
+            burst_count=ac_cfg.get("burst_count", 0),
+            simulate_fatigue=ac_cfg.get("simulate_fatigue", False),
+            on_state_change=self._on_autoclicker_state_changed,
+            on_cps_update=self._on_autoclicker_cps_updated
         )
         self.macro_recorder = MacroRecorder(
             record_moves=False,
@@ -63,12 +70,19 @@ class MainWindow(QMainWindow):
         active_profile = self.settings.get_active_profile()
         self.remapper = MouseRemapper(
             remapping_config=active_profile.get("remapping", {}),
-            on_dpi_cycle=self.cycle_next_profile,
+            on_dpi_cycle=self.cycle_next_dpi_stage,
+            on_profile_cycle=self.cycle_next_profile,
+            on_profile_switch=self.switch_to_profile,
             on_macro_trigger=self.play_macro_by_name
         )
         self.remapper.start()
 
         self.hotkey_mgr = GlobalHotkeyManager()
+
+        # Connette hook per salvataggio e pulizia prima dell'uscita
+        app_inst = QApplication.instance()
+        if app_inst:
+            app_inst.aboutToQuit.connect(self._on_app_exit)
 
         # Configurazione interfaccia
         self._setup_ui()
@@ -220,7 +234,7 @@ class MainWindow(QMainWindow):
         show_action = QAction("Mostra Finestra", self)
         show_action.triggered.connect(self.showNormal)
         quit_action = QAction("Esci", self)
-        quit_action.triggered.connect(QApplication.instance().quit)
+        quit_action.triggered.connect(self._quit_from_tray)
 
         tray_menu.addAction(show_action)
         tray_menu.addSeparator()
@@ -316,8 +330,9 @@ class MainWindow(QMainWindow):
         # Applica impostazioni profilo corrente
         self._apply_profile_to_system(active_name)
 
-        # Carica macro
+        # Carica macro e configurazione autoclicker
         self.page_macro.set_macros_library(self.settings.get_macros())
+        self.page_macro.set_autoclicker_config(self.settings.data.get("autoclicker", {}))
 
         # Prima lettura batteria
         self._poll_battery_hardware()
@@ -352,13 +367,17 @@ class MainWindow(QMainWindow):
         # 3. Rimappatura
         self.remapper.update_mappings(remap)
         macro_names = list(self.settings.get_macros().keys())
-        self.page_remap.set_mappings(remap, macro_names)
+        profile_names = list(self.settings.get_all_profiles().keys())
+        self.page_remap.set_mappings(remap, macro_names, profile_names)
 
         # Badge
         self.lbl_active_prof_badge.setText(f"Profilo: {profile_name}")
 
     def cycle_next_profile(self) -> None:
-        """Scambia ciclicamente il profilo (chiamato da hotkey F7 o tasto mouse)."""
+        """Scambia ciclicamente il profilo (chiamato da hotkey F7 o tasto mouse rimappato)."""
+        QTimer.singleShot(0, self._do_cycle_next_profile)
+
+    def _do_cycle_next_profile(self) -> None:
         profiles = list(self.settings.get_all_profiles().keys())
         if not profiles:
             return
@@ -377,6 +396,47 @@ class MainWindow(QMainWindow):
             self.tray_icon.showMessage(
                 "Profilo Razer Attivato",
                 f"Passato a: {next_prof} (DPI {self.settings.get_active_profile().get('dpi')})",
+                QSystemTrayIcon.Information,
+                1500
+            )
+
+    def cycle_next_dpi_stage(self) -> None:
+        """Passa ciclicamente al prossimo stadio DPI del profilo attivo."""
+        QTimer.singleShot(0, self._do_cycle_next_dpi_stage)
+
+    def _do_cycle_next_dpi_stage(self) -> None:
+        prof = self.settings.get_active_profile()
+        stages = prof.get("dpi_stages", [400, 800, 1600, 3200, 6400])
+        if not stages:
+            return
+        curr_dpi = prof.get("dpi", 1600)
+        try:
+            idx = stages.index(curr_dpi)
+            next_idx = (idx + 1) % len(stages)
+        except ValueError:
+            next_idx = 0
+        next_dpi = stages[next_idx]
+
+        self._on_dpi_changed(next_dpi)
+        self.page_dpi.set_dpi_value(next_dpi)
+
+    def switch_to_profile(self, profile_name: str) -> None:
+        """Passa a un profilo specifico (chiamato da tasto mouse rimappato)."""
+        QTimer.singleShot(0, lambda: self._do_switch_to_profile(profile_name))
+
+    def _do_switch_to_profile(self, profile_name: str) -> None:
+        profiles = self.settings.get_all_profiles()
+        if profile_name not in profiles:
+            return
+        self._apply_profile_to_system(profile_name)
+        self.page_dpi.profile_combo.blockSignals(True)
+        self.page_dpi.profile_combo.setCurrentText(profile_name)
+        self.page_dpi.profile_combo.blockSignals(False)
+
+        if self.tray_icon:
+            self.tray_icon.showMessage(
+                "Profilo Razer Attivato",
+                f"Passato a: {profile_name} (DPI {self.settings.get_active_profile().get('dpi')})",
                 QSystemTrayIcon.Information,
                 1500
             )
@@ -434,6 +494,7 @@ class MainWindow(QMainWindow):
             all_profiles = list(self.settings.get_all_profiles().keys())
             self.page_dpi.set_profiles_list(all_profiles, name)
             self._apply_profile_to_system(name)
+            self.page_remap.available_profiles = all_profiles
 
     def _on_profile_deleted(self, name: str) -> None:
         if self.settings.delete_profile(name):
@@ -441,6 +502,7 @@ class MainWindow(QMainWindow):
             active = self.settings.get_active_profile_name()
             self.page_dpi.set_profiles_list(all_profiles, active)
             self._apply_profile_to_system(active)
+            self.page_remap.available_profiles = all_profiles
 
     def _on_polling_rate_changed(self, rate_hz: int) -> None:
         self.settings.update_active_profile("polling_rate", rate_hz)
@@ -467,12 +529,21 @@ class MainWindow(QMainWindow):
         # Metodo invocato dal thread dell'autoclicker
         QTimer.singleShot(0, lambda: self.page_macro.set_autoclicker_active(active))
 
+    def _on_autoclicker_cps_updated(self, cps: float) -> None:
+        # Metodo invocato dal thread dell'autoclicker per monitoraggio CPS in tempo reale
+        QTimer.singleShot(0, lambda: self.page_macro.update_live_cps(cps))
+
     def _on_autoclicker_config_changed(self, cfg: dict) -> None:
         self.autoclicker.set_config(
-            interval_ms=cfg["interval_ms"],
-            randomize=cfg["randomize"],
-            jitter_ms=cfg["random_jitter_ms"],
-            button=cfg["button"]
+            interval_ms=cfg.get("interval_ms", 50),
+            randomize=cfg.get("randomize", True),
+            jitter_ms=cfg.get("random_jitter_ms", 10),
+            button=cfg.get("button", "left"),
+            mode=cfg.get("mode", "toggle"),
+            human_mode=cfg.get("human_mode", "gaussian"),
+            hold_duration_ms=cfg.get("hold_duration_ms", 5),
+            burst_count=cfg.get("burst_count", 0),
+            simulate_fatigue=cfg.get("simulate_fatigue", False)
         )
         self.settings.data["autoclicker"].update(cfg)
         self.settings.save()
@@ -540,12 +611,28 @@ class MainWindow(QMainWindow):
                     2000
                 )
         elif reply == QMessageBox.No:
-            # Arresto thread
+            # Arresto pulito e uscita completa
+            self._on_app_exit()
+            event.accept()
+        else:
+            event.ignore()
+
+    def _quit_from_tray(self) -> None:
+        """Chiamato dal menu della barra delle applicazioni per uscire salvando."""
+        self._on_app_exit()
+        app_inst = QApplication.instance()
+        if app_inst:
+            app_inst.quit()
+
+    def _on_app_exit(self) -> None:
+        """Salva lo stato corrente e arresta in modo sicuro thread e periferiche prima dell'uscita definitiva."""
+        try:
+            self.settings.save()
             self.remapper.stop()
             self.hotkey_mgr.stop()
             self.autoclicker.stop()
             self.macro_player.stop()
-            self.device.disconnect()
-            event.accept()
-        else:
-            event.ignore()
+            if hasattr(self, "device") and self.device and self.device.is_connected:
+                self.device.disconnect()
+        except Exception as e:
+            print(f"[MainWindow] Errore durante arresto all'uscita: {e}")

@@ -1,7 +1,7 @@
 """
 Vista per la rimappatura dei tasti fisici del Razer Viper V3 HyperSpeed.
 Permette di riassegnare ciascun tasto fisico a click alternativi, scorciatoie da tastiera,
-ripetizione continua (Rapid-Fire mentre tenuto premuto), ciclo DPI o macro salvate.
+ripetizione continua (Rapid-Fire mentre tenuto premuto), cambio profilo o macro salvate.
 """
 
 from typing import Dict, Any, List, Optional
@@ -26,13 +26,21 @@ BUTTON_NAMES = {
 class ButtonEditDialog(QDialog):
     """Dialogo modale per configurare l'azione assegnata a un tasto."""
 
-    def __init__(self, button_id: str, current_config: Dict[str, Any], available_macros: List[str], parent=None):
+    def __init__(
+        self,
+        button_id: str,
+        current_config: Dict[str, Any],
+        available_macros: List[str],
+        available_profiles: Optional[List[str]] = None,
+        parent=None
+    ):
         super().__init__(parent)
         self.setWindowTitle(f"Configura {BUTTON_NAMES.get(button_id, button_id)}")
         self.setMinimumWidth(380)
 
         self.button_id = button_id
         self.available_macros = available_macros
+        self.available_profiles = list(available_profiles) if available_profiles else ["Default"]
         self.result_config = dict(current_config)
 
         self._setup_ui(current_config)
@@ -51,7 +59,9 @@ class ButtonEditDialog(QDialog):
             "Scorciatoia Tastiera",
             "Rapid-Fire (Ripetizione mentre premuto)",
             "Esegui Macro",
-            "Ciclo Profilo DPI"
+            "Cambia Profilo (Alterna / Ciclo)",
+            "Passa a Profilo Specifico",
+            "Ciclo Stadi DPI"
         ])
 
         # Seleziona tipo corrente
@@ -62,9 +72,16 @@ class ButtonEditDialog(QDialog):
             "key_combo": 2,
             "rapid_fire": 3,
             "macro": 4,
-            "dpi_cycle": 5
+            "profile_cycle": 5,
+            "profile_switch": 6,
+            "dpi_cycle": 7
         }
-        self.combo_type.setCurrentIndex(type_idx_map.get(t, 0))
+        if t in ("profile_cycle", "cycle_profile"):
+            self.combo_type.setCurrentIndex(5)
+        elif t in ("profile_switch", "switch_profile"):
+            self.combo_type.setCurrentIndex(6)
+        else:
+            self.combo_type.setCurrentIndex(type_idx_map.get(t, 0))
         self.combo_type.currentIndexChanged.connect(self._on_type_changed)
         form.addRow("Tipo Azione:", self.combo_type)
 
@@ -98,6 +115,14 @@ class ButtonEditDialog(QDialog):
             self.combo_macro.setCurrentText(cfg.get("macro_name"))
         form.addRow("Macro da eseguire:", self.combo_macro)
 
+        # 5. Scelta Profilo Specifico
+        self.combo_target_profile = QComboBox()
+        self.combo_target_profile.addItems(self.available_profiles)
+        target_prof = cfg.get("target_profile", "Default")
+        if target_prof in self.available_profiles:
+            self.combo_target_profile.setCurrentText(target_prof)
+        form.addRow("Profilo Destinazione:", self.combo_target_profile)
+
         layout.addLayout(form)
 
         # Pulsanti OK / Annulla
@@ -113,6 +138,7 @@ class ButtonEditDialog(QDialog):
         self.txt_keys.setVisible(idx == 2)
         self.spin_rapid_interval.setVisible(idx == 3)
         self.combo_macro.setVisible(idx == 4)
+        self.combo_target_profile.setVisible(idx == 6)
 
     def _on_accept(self) -> None:
         idx = self.combo_type.currentIndex()
@@ -140,7 +166,14 @@ class ButtonEditDialog(QDialog):
         elif idx == 4:  # macro
             macro_sel = self.combo_macro.currentText()
             self.result_config = {"type": "macro", "macro_name": macro_sel}
-        elif idx == 5:  # dpi cycle
+        elif idx == 5:  # profile_cycle
+            self.result_config = {"type": "profile_cycle", "action": "cycle"}
+        elif idx == 6:  # profile_switch
+            self.result_config = {
+                "type": "profile_switch",
+                "target_profile": self.combo_target_profile.currentText()
+            }
+        elif idx == 7:  # dpi_cycle
             self.result_config = {"type": "dpi_cycle", "action": "cycle"}
 
         self.accept()
@@ -157,6 +190,7 @@ class RemapView(QWidget):
         super().__init__(parent)
         self.current_mappings: Dict[str, Any] = {}
         self.available_macros: List[str] = []
+        self.available_profiles: List[str] = ["Default"]
         self._btn_label_widgets: Dict[str, QLabel] = {}
         self._setup_ui()
 
@@ -172,7 +206,7 @@ class RemapView(QWidget):
 
         title = QLabel("Rimappatura Tasti & Azioni Mouse")
         title.setStyleSheet("font-size: 18px; font-weight: bold;")
-        sub = QLabel("Riassegna qualsiasi tasto del Razer Viper V3 a combinazioni, macro o ripetizione rapida (Rapid-Fire).")
+        sub = QLabel("Riassegna qualsiasi tasto del Razer Viper V3 a combinazioni, cambio profilo, macro o ripetizione rapida (Rapid-Fire).")
         sub.setStyleSheet("color: #888888; font-size: 12px;")
         header_layout.addWidget(title)
         header_layout.addWidget(sub)
@@ -231,10 +265,12 @@ class RemapView(QWidget):
 
         layout.addStretch()
 
-    def set_mappings(self, mappings: Dict[str, Any], macros: List[str]) -> None:
+    def set_mappings(self, mappings: Dict[str, Any], macros: List[str], profiles: Optional[List[str]] = None) -> None:
         """Carica le impostazioni attuali e aggiorna la UI."""
         self.current_mappings = dict(mappings)
         self.available_macros = list(macros)
+        if profiles:
+            self.available_profiles = list(profiles)
 
         for btn_id in BUTTON_NAMES.keys():
             cfg = self.current_mappings.get(btn_id, {"type": "default"})
@@ -254,13 +290,17 @@ class RemapView(QWidget):
             return f"Rapid-Fire ({cfg.get('target_button', 'left')}, {cfg.get('interval_ms', 40)}ms)"
         elif t == "macro":
             return f"Macro: '{cfg.get('macro_name', '')}'"
+        elif t in ("profile_cycle", "cycle_profile"):
+            return "Cambia Profilo (Alterna / Ciclo)"
+        elif t in ("profile_switch", "switch_profile"):
+            return f"Passa a Profilo: {cfg.get('target_profile', 'Default')}"
         elif t == "dpi_cycle":
-            return "Cambia Profilo DPI (Ciclo)"
+            return "Ciclo Stadi DPI"
         return "Non configurato"
 
     def _on_edit_button(self, btn_id: str) -> None:
         current_cfg = self.current_mappings.get(btn_id, {"type": "default"})
-        dlg = ButtonEditDialog(btn_id, current_cfg, self.available_macros, parent=self)
+        dlg = ButtonEditDialog(btn_id, current_cfg, self.available_macros, self.available_profiles, parent=self)
         if dlg.exec() == QDialog.Accepted:
             self.current_mappings[btn_id] = dlg.result_config
             lbl = self._btn_label_widgets.get(btn_id)

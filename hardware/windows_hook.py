@@ -124,16 +124,44 @@ VK_MAP = {
 }
 
 
-def send_mouse_click(button: str = "left", action: str = "click") -> None:
+def init_high_resolution_timer() -> None:
+    """Imposta la risoluzione del timer di sistema Windows a 1ms (invece dei 15.6ms standard)."""
+    try:
+        ctypes.windll.winmm.timeBeginPeriod(1)
+    except Exception:
+        pass
+
+
+def restore_high_resolution_timer() -> None:
+    """Ripristina la risoluzione standard del timer di sistema Windows."""
+    try:
+        ctypes.windll.winmm.timeEndPeriod(1)
+    except Exception:
+        pass
+
+
+def precise_sleep(duration_sec: float, stop_check: Optional[Callable[[], bool]] = None) -> None:
     """
-    Invia un click mouse sintetico nativo tramite Win32 SendInput.
-    button: 'left', 'right', 'middle', 'x1', 'x2'
-    action: 'click', 'down', 'up'
+    Sleep ibrido ad altissima precisione (risoluzione sub-millisecondo).
+    Combina sleep di sistema con spin-wait e time.perf_counter per precisione assoluta a 1000Hz.
     """
+    if duration_sec <= 0:
+        return
+    start = time.perf_counter()
+    target = start + duration_sec
+    while time.perf_counter() < target - 0.002:
+        if stop_check and stop_check():
+            return
+        time.sleep(0.001)
+    while time.perf_counter() < target:
+        if stop_check and stop_check():
+            return
+
+
+def _get_button_flags(button: str):
     flags_down = 0
     flags_up = 0
     data = 0
-
     if button == "left":
         flags_down = MOUSEEVENTF_LEFTDOWN
         flags_up = MOUSEEVENTF_LEFTUP
@@ -151,27 +179,47 @@ def send_mouse_click(button: str = "left", action: str = "click") -> None:
         flags_down = MOUSEEVENTF_XDOWN
         flags_up = MOUSEEVENTF_XUP
         data = XBUTTON2
+    return flags_down, flags_up, data
 
-    inputs = []
 
-    if action in ("down", "click"):
-        inp = INPUT()
-        inp.type = INPUT_MOUSE
-        inp.mi.dwFlags = flags_down
-        inp.mi.mouseData = data
-        inputs.append(inp)
+def send_mouse_down(button: str = "left") -> None:
+    """Invia evento di pressione tasto mouse."""
+    flags_down, _, data = _get_button_flags(button)
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.mi.dwFlags = flags_down
+    inp.mi.mouseData = data
+    arr = (INPUT * 1)(inp)
+    ctypes.windll.user32.SendInput(1, arr, ctypes.sizeof(INPUT))
 
-    if action in ("up", "click"):
-        inp = INPUT()
-        inp.type = INPUT_MOUSE
-        inp.mi.dwFlags = flags_up
-        inp.mi.mouseData = data
-        inputs.append(inp)
 
-    if inputs:
-        n = len(inputs)
-        arr = (INPUT * n)(*inputs)
-        ctypes.windll.user32.SendInput(n, arr, ctypes.sizeof(INPUT))
+def send_mouse_up(button: str = "left") -> None:
+    """Invia evento di rilascio tasto mouse."""
+    _, flags_up, data = _get_button_flags(button)
+    inp = INPUT()
+    inp.type = INPUT_MOUSE
+    inp.mi.dwFlags = flags_up
+    inp.mi.mouseData = data
+    arr = (INPUT * 1)(inp)
+    ctypes.windll.user32.SendInput(1, arr, ctypes.sizeof(INPUT))
+
+
+def send_mouse_click(button: str = "left", action: str = "click", hold_sec: float = 0.005) -> None:
+    """
+    Invia un click mouse sintetico nativo tramite Win32 SendInput.
+    button: 'left', 'right', 'middle', 'x1', 'x2'
+    action: 'click', 'down', 'up'
+    hold_sec: durata di mantenimento premuto del tasto se action='click'
+    """
+    if action == "down":
+        send_mouse_down(button)
+    elif action == "up":
+        send_mouse_up(button)
+    else:  # click
+        send_mouse_down(button)
+        if hold_sec > 0:
+            precise_sleep(hold_sec)
+        send_mouse_up(button)
 
 
 def send_mouse_wheel(delta: int = 120) -> None:

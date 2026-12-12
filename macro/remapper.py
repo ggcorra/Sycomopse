@@ -70,10 +70,14 @@ class MouseRemapper:
         self,
         remapping_config: Optional[Dict[str, Any]] = None,
         on_dpi_cycle: Optional[Callable[[], None]] = None,
+        on_profile_cycle: Optional[Callable[[], None]] = None,
+        on_profile_switch: Optional[Callable[[str], None]] = None,
         on_macro_trigger: Optional[Callable[[str], None]] = None
     ):
         self.mappings: Dict[str, Any] = remapping_config or {}
         self.on_dpi_cycle = on_dpi_cycle
+        self.on_profile_cycle = on_profile_cycle
+        self.on_profile_switch = on_profile_switch
         self.on_macro_trigger = on_macro_trigger
 
         self._hook_handle: Optional[int] = None
@@ -235,7 +239,20 @@ class MouseRemapper:
                 threading.Thread(target=self.on_dpi_cycle, daemon=True).start()
             return True
 
-        # 5. Esecuzione Macro
+        # 5. Scorri tra i Profili (Ciclo)
+        elif action_type in ("profile_cycle", "cycle_profile"):
+            if is_down and self.on_profile_cycle:
+                threading.Thread(target=self.on_profile_cycle, daemon=True).start()
+            return True
+
+        # 6. Passa a Profilo Specifico
+        elif action_type in ("profile_switch", "switch_profile"):
+            target_profile = config.get("target_profile", "Default")
+            if is_down and self.on_profile_switch and target_profile:
+                threading.Thread(target=self.on_profile_switch, args=(target_profile,), daemon=True).start()
+            return True
+
+        # 7. Esecuzione Macro
         elif action_type == "macro":
             macro_name = config.get("macro_name", "")
             if is_down and self.on_macro_trigger and macro_name:

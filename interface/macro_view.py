@@ -9,9 +9,9 @@ Vista completa per Macro e Automazioni:
 from typing import Dict, Any, List, Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QSpinBox, QCheckBox, QComboBox, QTableWidget,
+    QFrame, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox, QTableWidget,
     QTableWidgetItem, QHeaderView, QInputDialog, QMessageBox,
-    QAbstractItemView
+    QAbstractItemView, QGridLayout
 )
 from PySide6.QtCore import Qt, Signal, QTimer
 
@@ -38,6 +38,7 @@ class MacroView(QWidget):
         self.is_recording = False
         self.is_playing = False
         self._block_signals = False
+        self._updating_speed = False
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -46,18 +47,28 @@ class MacroView(QWidget):
         layout.setSpacing(16)
 
         # -------------------------------------------------------------
-        # SEZIONE 1: AUTOCLICKER
+        # SEZIONE 1: AUTOCLICKER AD ALTE PRESTAZIONI (SUB-MS & ANTI-CHEAT)
         # -------------------------------------------------------------
         ac_card = QFrame()
         ac_card.setProperty("class", "card")
         ac_layout = QVBoxLayout(ac_card)
-        ac_layout.setSpacing(12)
+        ac_layout.setSpacing(14)
 
+        # Header Autoclicker con monitor CPS live e stato
         ac_header = QHBoxLayout()
-        ac_title = QLabel("⚡ Autoclicker ad Alta Velocità")
-        ac_title.setStyleSheet("font-size: 16px; font-weight: bold;")
+        ac_title = QLabel("⚡ Autoclicker da Competizione (Precisione Sub-ms & Protocollo 1000Hz)")
+        ac_title.setStyleSheet("font-size: 16px; font-weight: bold; color: #00FF66;")
         ac_header.addWidget(ac_title)
         ac_header.addStretch()
+
+        self.lbl_ac_cps = QLabel("0.0 CPS")
+        self.lbl_ac_cps.setToolTip("Frequenza reale misurata negli ultimi click")
+        self.lbl_ac_cps.setStyleSheet("""
+            background-color: #122416; color: #00FF66;
+            padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 12px;
+            border: 1px solid #00AA44;
+        """)
+        ac_header.addWidget(self.lbl_ac_cps)
 
         self.lbl_ac_status = QLabel("INATTIVO")
         self.lbl_ac_status.setStyleSheet("""
@@ -67,53 +78,155 @@ class MacroView(QWidget):
         ac_header.addWidget(self.lbl_ac_status)
         ac_layout.addLayout(ac_header)
 
-        # Parametri Autoclicker
-        ac_controls = QHBoxLayout()
-        ac_controls.setSpacing(16)
+        # Barra Preset Rapidi
+        presets_layout = QHBoxLayout()
+        presets_lbl = QLabel("Preset Rapidi:")
+        presets_lbl.setStyleSheet("font-weight: 600; color: #aaaaaa; font-size: 12px;")
+        presets_layout.addWidget(presets_lbl)
 
-        # Intervallo
-        box_int = QVBoxLayout()
-        box_int.addWidget(QLabel("Intervallo (ms):"))
+        btn_preset_mc = QPushButton("🎮 Minecraft PvP (16 CPS)")
+        btn_preset_mc.setProperty("class", "btn-secondary")
+        btn_preset_mc.clicked.connect(lambda: self._apply_preset(62, 16.0, 10, "gaussian", True))
+        presets_layout.addWidget(btn_preset_mc)
+
+        btn_preset_tactical = QPushButton("🎯 Tactical Shooter (10 CPS)")
+        btn_preset_tactical.setProperty("class", "btn-secondary")
+        btn_preset_tactical.clicked.connect(lambda: self._apply_preset(100, 10.0, 15, "gaussian", False))
+        presets_layout.addWidget(btn_preset_tactical)
+
+        btn_preset_speed = QPushButton("⚡ Ultra Speed (50 CPS)")
+        btn_preset_speed.setProperty("class", "btn-secondary")
+        btn_preset_speed.clicked.connect(lambda: self._apply_preset(20, 50.0, 3, "uniform", False))
+        presets_layout.addWidget(btn_preset_speed)
+
+        btn_preset_1000 = QPushButton("🚀 1000Hz Beast (100 CPS)")
+        btn_preset_1000.setProperty("class", "btn-secondary")
+        btn_preset_1000.clicked.connect(lambda: self._apply_preset(10, 100.0, 0, "none", False))
+        presets_layout.addWidget(btn_preset_1000)
+
+        presets_layout.addStretch()
+        ac_layout.addLayout(presets_layout)
+
+        # Griglia Parametri Dettagliati
+        grid_params = QGridLayout()
+        grid_params.setHorizontalSpacing(16)
+        grid_params.setVerticalSpacing(10)
+
+        # Colonna 1: Velocità (Intervallo & CPS sincronizzati)
+        lbl_speed = QLabel("Velocità di Click:")
+        lbl_speed.setStyleSheet("font-weight: bold;")
+        grid_params.addWidget(lbl_speed, 0, 0)
+
+        speed_box = QHBoxLayout()
         self.spin_ac_interval = QSpinBox()
-        self.spin_ac_interval.setRange(5, 5000)
+        self.spin_ac_interval.setRange(1, 5000)
         self.spin_ac_interval.setValue(50)
         self.spin_ac_interval.setSuffix(" ms")
-        self.spin_ac_interval.valueChanged.connect(self._emit_autoclicker_config)
-        box_int.addWidget(self.spin_ac_interval)
-        ac_controls.addLayout(box_int)
+        self.spin_ac_interval.valueChanged.connect(self._on_interval_spin_changed)
+        speed_box.addWidget(self.spin_ac_interval)
 
-        # Randomizzazione Jitter
-        box_jit = QVBoxLayout()
-        self.chk_ac_random = QCheckBox("Randomizza intervallo (+/-):")
-        self.chk_ac_random.setChecked(True)
-        self.chk_ac_random.toggled.connect(self._emit_autoclicker_config)
-        box_jit.addWidget(self.chk_ac_random)
+        speed_box.addWidget(QLabel("⇄"))
+
+        self.spin_ac_cps = QDoubleSpinBox()
+        self.spin_ac_cps.setRange(0.2, 1000.0)
+        self.spin_ac_cps.setValue(20.0)
+        self.spin_ac_cps.setDecimals(1)
+        self.spin_ac_cps.setSuffix(" CPS")
+        self.spin_ac_cps.valueChanged.connect(self._on_cps_spin_changed)
+        speed_box.addWidget(self.spin_ac_cps)
+        grid_params.addLayout(speed_box, 1, 0)
+
+        # Colonna 2: Pulsante Mouse & Tempo di Pressione (Hold-time)
+        lbl_btn = QLabel("Pulsante & Pressione:")
+        lbl_btn.setStyleSheet("font-weight: bold;")
+        grid_params.addWidget(lbl_btn, 0, 1)
+
+        btn_press_box = QHBoxLayout()
+        self.combo_ac_button = QComboBox()
+        self.combo_ac_button.addItems([
+            "Sinistro (Left Click)",
+            "Destro (Right Click)",
+            "Centrale (Middle Click)",
+            "Laterale Indietro (X1)",
+            "Laterale Avanti (X2)"
+        ])
+        self.combo_ac_button.currentIndexChanged.connect(self._emit_autoclicker_config)
+        btn_press_box.addWidget(self.combo_ac_button)
+
+        self.spin_ac_hold = QSpinBox()
+        self.spin_ac_hold.setRange(1, 100)
+        self.spin_ac_hold.setValue(5)
+        self.spin_ac_hold.setPrefix("Hold: ")
+        self.spin_ac_hold.setSuffix(" ms")
+        self.spin_ac_hold.setToolTip("Tempo di mantenimento premuto del tasto (duty cycle) per corretta registrazione nei giochi")
+        self.spin_ac_hold.valueChanged.connect(self._emit_autoclicker_config)
+        btn_press_box.addWidget(self.spin_ac_hold)
+        grid_params.addLayout(btn_press_box, 1, 1)
+
+        # Colonna 3: Algoritmo Randomizzazione & Jitter
+        lbl_jit = QLabel("Randomizzazione & Anti-Cheat:")
+        lbl_jit.setStyleSheet("font-weight: bold;")
+        grid_params.addWidget(lbl_jit, 0, 2)
+
+        jit_box = QHBoxLayout()
+        self.combo_human_mode = QComboBox()
+        self.combo_human_mode.addItems([
+            "Gaussiano (Naturale)",
+            "Uniforme (+/- Jitter)",
+            "Costante (Zero Jitter)"
+        ])
+        self.combo_human_mode.currentIndexChanged.connect(self._on_human_mode_changed)
+        jit_box.addWidget(self.combo_human_mode)
 
         self.spin_ac_jitter = QSpinBox()
-        self.spin_ac_jitter.setRange(0, 1000)
+        self.spin_ac_jitter.setRange(0, 500)
         self.spin_ac_jitter.setValue(10)
+        self.spin_ac_jitter.setPrefix("± ")
         self.spin_ac_jitter.setSuffix(" ms")
         self.spin_ac_jitter.valueChanged.connect(self._emit_autoclicker_config)
-        box_jit.addWidget(self.spin_ac_jitter)
-        ac_controls.addLayout(box_jit)
+        jit_box.addWidget(self.spin_ac_jitter)
+        grid_params.addLayout(jit_box, 1, 2)
 
-        # Pulsante Mouse
-        box_btn = QVBoxLayout()
-        box_btn.addWidget(QLabel("Pulsante:"))
-        self.combo_ac_button = QComboBox()
-        self.combo_ac_button.addItems(["Sinistro (Left)", "Destro (Right)", "Centrale (Middle)"])
-        self.combo_ac_button.currentIndexChanged.connect(self._emit_autoclicker_config)
-        box_btn.addWidget(self.combo_ac_button)
-        ac_controls.addLayout(box_btn)
+        # Colonna 4: Attivazione & Tasto Start/Stop
+        lbl_act = QLabel("Modalità & Trigger:")
+        lbl_act.setStyleSheet("font-weight: bold;")
+        grid_params.addWidget(lbl_act, 0, 3)
 
-        # Tasto Start / Stop
+        trigger_box = QHBoxLayout()
+        self.combo_ac_mode = QComboBox()
+        self.combo_ac_mode.addItems(["Toggle (F6)", "Hold (Mantenimento)"])
+        self.combo_ac_mode.currentIndexChanged.connect(self._emit_autoclicker_config)
+        trigger_box.addWidget(self.combo_ac_mode)
+
+        self.spin_ac_burst = QSpinBox()
+        self.spin_ac_burst.setRange(0, 100)
+        self.spin_ac_burst.setValue(0)
+        self.spin_ac_burst.setPrefix("Raffica: ")
+        self.spin_ac_burst.setSpecialValueText("Raffica: No (Max)")
+        self.spin_ac_burst.setToolTip("0 = Continuo illimitato, oppure N colpi per raffica (es. 3 colpi)")
+        self.spin_ac_burst.valueChanged.connect(self._emit_autoclicker_config)
+        trigger_box.addWidget(self.spin_ac_burst)
+        grid_params.addLayout(trigger_box, 1, 3)
+
+        ac_layout.addLayout(grid_params)
+
+        # Opzioni aggiuntive + Bottone di azionamento principale
+        bottom_ac_bar = QHBoxLayout()
+        self.chk_ac_fatigue = QCheckBox("🛡️ Anti-Cheat Bypass: Simula micro-pause naturali e fatica muscolare del dito")
+        self.chk_ac_fatigue.setStyleSheet("color: #00FF66; font-size: 12px;")
+        self.chk_ac_fatigue.toggled.connect(self._emit_autoclicker_config)
+        bottom_ac_bar.addWidget(self.chk_ac_fatigue)
+
+        bottom_ac_bar.addStretch()
+
         self.btn_toggle_ac = QPushButton("Avvia Autoclicker (F6)")
         self.btn_toggle_ac.setProperty("class", "btn-primary")
-        self.btn_toggle_ac.setMinimumHeight(42)
+        self.btn_toggle_ac.setMinimumHeight(44)
+        self.btn_toggle_ac.setMinimumWidth(220)
         self.btn_toggle_ac.clicked.connect(self._toggle_autoclicker_btn)
-        ac_controls.addWidget(self.btn_toggle_ac, alignment=Qt.AlignBottom)
+        bottom_ac_bar.addWidget(self.btn_toggle_ac)
 
-        ac_layout.addLayout(ac_controls)
+        ac_layout.addLayout(bottom_ac_bar)
         layout.addWidget(ac_card)
 
         # -------------------------------------------------------------
@@ -236,13 +349,95 @@ class MacroView(QWidget):
         new_state = (current_text != "ATTIVO")
         self.autoclicker_toggled.emit(new_state)
 
+    def _apply_preset(self, interval_ms: int, cps: float, jitter_ms: int, human_mode: str, fatigue: bool) -> None:
+        self._block_signals = True
+        self.spin_ac_interval.setValue(interval_ms)
+        self.spin_ac_cps.setValue(cps)
+        self.spin_ac_jitter.setValue(jitter_ms)
+        mode_idx = 0 if human_mode == "gaussian" else (1 if human_mode == "uniform" else 2)
+        self.combo_human_mode.setCurrentIndex(mode_idx)
+        self.spin_ac_jitter.setEnabled(human_mode != "none")
+        self.chk_ac_fatigue.setChecked(fatigue)
+        self._block_signals = False
+        self._emit_autoclicker_config()
+
+    def _on_interval_spin_changed(self, value: int) -> None:
+        if self._updating_speed or self._block_signals:
+            return
+        self._updating_speed = True
+        cps = 1000.0 / value if value > 0 else 1000.0
+        self.spin_ac_cps.setValue(round(cps, 1))
+        self._updating_speed = False
+        self._emit_autoclicker_config()
+
+    def _on_cps_spin_changed(self, value: float) -> None:
+        if self._updating_speed or self._block_signals:
+            return
+        self._updating_speed = True
+        interval = max(1, int(round(1000.0 / value))) if value > 0 else 1
+        self.spin_ac_interval.setValue(interval)
+        self._updating_speed = False
+        self._emit_autoclicker_config()
+
+    def _on_human_mode_changed(self, index: int) -> None:
+        self.spin_ac_jitter.setEnabled(index != 2)
+        self._emit_autoclicker_config()
+
+    def update_live_cps(self, cps: float) -> None:
+        """Aggiorna il contatore live di CPS con stile dinamico."""
+        if cps > 0:
+            self.lbl_ac_cps.setText(f"{cps:.1f} CPS")
+            self.lbl_ac_cps.setStyleSheet("""
+                background-color: #172a1d; color: #00FF66;
+                padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 12px;
+                border: 1px solid #00FF66;
+            """)
+        else:
+            self.lbl_ac_cps.setText("0.0 CPS")
+            self.lbl_ac_cps.setStyleSheet("""
+                background-color: #2b2b2b; color: #888888;
+                padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 12px;
+                border: 1px solid #444444;
+            """)
+
+    def set_autoclicker_config(self, cfg: dict) -> None:
+        """Aggiorna i campi grafici dai dati di configurazione caricati."""
+        self._block_signals = True
+        interval = cfg.get("interval_ms", 50)
+        self.spin_ac_interval.setValue(interval)
+        cps = 1000.0 / interval if interval > 0 else 20.0
+        self.spin_ac_cps.setValue(round(cps, 1))
+
+        self.spin_ac_jitter.setValue(cfg.get("random_jitter_ms", 10))
+        btn_map_rev = {"left": 0, "right": 1, "middle": 2, "x1": 3, "x2": 4}
+        self.combo_ac_button.setCurrentIndex(btn_map_rev.get(cfg.get("button", "left"), 0))
+
+        mode_str = cfg.get("human_mode", "gaussian")
+        mode_idx = 0 if mode_str == "gaussian" else (1 if mode_str == "uniform" else 2)
+        self.combo_human_mode.setCurrentIndex(mode_idx)
+        self.spin_ac_jitter.setEnabled(mode_idx != 2)
+
+        self.spin_ac_hold.setValue(cfg.get("hold_duration_ms", 5))
+        self.combo_ac_mode.setCurrentIndex(1 if cfg.get("mode") == "hold" else 0)
+        self.spin_ac_burst.setValue(cfg.get("burst_count", 0))
+        self.chk_ac_fatigue.setChecked(cfg.get("simulate_fatigue", False))
+        self._block_signals = False
+
     def _emit_autoclicker_config(self) -> None:
-        btn_map = {0: "left", 1: "right", 2: "middle"}
+        if self._block_signals:
+            return
+        btn_map = {0: "left", 1: "right", 2: "middle", 3: "x1", 4: "x2"}
+        h_modes = {0: "gaussian", 1: "uniform", 2: "none"}
         cfg = {
             "interval_ms": self.spin_ac_interval.value(),
-            "randomize": self.chk_ac_random.isChecked(),
+            "randomize": self.combo_human_mode.currentIndex() != 2,
             "random_jitter_ms": self.spin_ac_jitter.value(),
-            "button": btn_map.get(self.combo_ac_button.currentIndex(), "left")
+            "button": btn_map.get(self.combo_ac_button.currentIndex(), "left"),
+            "mode": "hold" if self.combo_ac_mode.currentIndex() == 1 else "toggle",
+            "human_mode": h_modes.get(self.combo_human_mode.currentIndex(), "gaussian"),
+            "hold_duration_ms": self.spin_ac_hold.value(),
+            "burst_count": self.spin_ac_burst.value(),
+            "simulate_fatigue": self.chk_ac_fatigue.isChecked()
         }
         self.autoclicker_config_changed.emit(cfg)
 

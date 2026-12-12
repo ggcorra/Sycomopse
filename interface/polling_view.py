@@ -104,7 +104,7 @@ class PollingView(QWidget):
         self.btn_group = QButtonGroup(self)
 
         rate_specs = [
-            (1000, "1000 Hz", "Latenza: 1 ms\n(Ideale per Gaming competitivo)"),
+            (1000, "1000 Hz", "Latenza: 1 ms\n(Massime prestazioni competitive)"),
             (500, "500 Hz", "Latenza: 2 ms\n(Ottimo compromesso batteria)"),
             (250, "250 Hz", "Latenza: 4 ms\n(Risparmio energetico)"),
             (125, "125 Hz", "Latenza: 8 ms\n(Ufficio standard / Max autonomia)")

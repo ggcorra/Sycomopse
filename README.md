@@ -30,10 +30,8 @@ razer_controller/
 │   └── hotkey_manager.py       # Scorciatoie globali Windows (funzionano in background)
 └── interface/
     ├── __init__.py
-    ├── styles.py               # Fogli di stile QSS per Tema Scuro e Chiaro (accenti Razer #00FF66)
     ├── main_window.py          # Finestra principale con navigazione a schede e System Tray
-    ├── dpi_view.py             # Slider, spinbox numerico, preset rapidi e profili (Gaming, Lavoro)
-    ├── polling_view.py         # Selezione 125/250/500/1000 Hz e test benchmark in tempo reale
+    ├── dpi_view.py             # Slider, spinbox numerico, preset rapidi e profili salvabili (Default)
     ├── remap_view.py           # Configurazione tasti fisici, combinazioni tastiera e rapid-fire
     ├── macro_view.py           # Pannello autoclicker, libreria macro ed editor temporale
     └── battery_view.py         # Visualizzazione livello batteria, ricarica e notifiche Windows
@@ -133,7 +131,7 @@ Ogni pacchetto inviato e ricevuto tramite `hid_send_feature_report` / `hid_get_f
 
 Tutte le scorciatoie funzionano anche quando l'app è minimizzata o durante una sessione di gioco a schermo intero:
 - **`F6`**: Attiva / Disattiva l'Autoclicker.
-- **`F7`**: Passa ciclicamente al profilo successivo (es. da "Gaming" a "Lavoro").
+- **`F7`**: Passa ciclicamente al profilo successivo.
 - **`F9`**: Inizia / Arresta la registrazione di una macro.
 - **`F10`**: Avvia / Interrompe la riproduzione della macro attiva.
 

@@ -1,7 +1,7 @@
 """
 Vista per la gestione e configurazione DPI e profili del mouse.
 Permette regolazione tramite slider, campo numerico, selezione rapida degli stadi,
-gestione dei profili salvabili ("Gaming", "Lavoro", ecc.) e assegnazione hotkey per il cambio profilo.
+gestione dei profili salvabili (es. "Default") e assegnazione hotkey per il cambio profilo.
 """
 
 from PySide6.QtWidgets import (

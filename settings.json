@@ -1,8 +1,8 @@
 {
     "theme": "dark",
-    "active_profile": "minecraft",
+    "active_profile": "Default",
     "profiles": {
-        "Gaming": {
+        "Default": {
             "dpi": 800,
             "dpi_stages": [
                 400,
@@ -12,41 +12,6 @@
                 6400
             ],
             "polling_rate": 1000,
-            "remapping": {
-                "button_dpi": {
-                    "action": "cycle",
-                    "type": "dpi_cycle"
-                },
-                "button_left": {
-                    "action": "left_click",
-                    "type": "default"
-                },
-                "button_middle": {
-                    "action": "middle_click",
-                    "type": "default"
-                },
-                "button_right": {
-                    "action": "right_click",
-                    "type": "default"
-                },
-                "button_x1": {
-                    "type": "default"
-                },
-                "button_x2": {
-                    "action": "forward",
-                    "type": "default"
-                }
-            }
-        },
-        "Lavoro": {
-            "dpi": 800,
-            "dpi_stages": [
-                400,
-                800,
-                1200,
-                1600
-            ],
-            "polling_rate": 500,
             "remapping": {
                 "button_left": {
                     "type": "default",
@@ -61,62 +26,16 @@
                     "action": "middle_click"
                 },
                 "button_x1": {
-                    "type": "key_combo",
-                    "keys": [
-                        "ctrl",
-                        "c"
-                    ],
-                    "label": "Copia"
+                    "type": "default",
+                    "action": "back"
                 },
                 "button_x2": {
-                    "type": "key_combo",
-                    "keys": [
-                        "ctrl",
-                        "v"
-                    ],
-                    "label": "Incolla"
+                    "type": "default",
+                    "action": "forward"
                 },
                 "button_dpi": {
                     "type": "dpi_cycle",
                     "action": "cycle"
-                }
-            }
-        },
-        "minecraft": {
-            "dpi": 800,
-            "dpi_stages": [
-                400,
-                800,
-                1600,
-                3200,
-                6400
-            ],
-            "polling_rate": 1000,
-            "remapping": {
-                "button_dpi": {
-                    "type": "default"
-                },
-                "button_left": {
-                    "action": "left_click",
-                    "type": "default"
-                },
-                "button_middle": {
-                    "action": "middle_click",
-                    "type": "default"
-                },
-                "button_right": {
-                    "action": "right_click",
-                    "type": "default"
-                },
-                "button_x1": {
-                    "interval_ms": 80,
-                    "target_button": "right",
-                    "type": "rapid_fire"
-                },
-                "button_x2": {
-                    "interval_ms": 80,
-                    "target_button": "left",
-                    "type": "rapid_fire"
                 }
             }
         }
@@ -126,6 +45,11 @@
         "randomize": false,
         "random_jitter_ms": 10,
         "button": "left",
+        "mode": "toggle",
+        "human_mode": "gaussian",
+        "hold_duration_ms": 5,
+        "burst_count": 0,
+        "simulate_fatigue": false,
         "toggle_hotkey": "F6"
     },
     "hotkeys": {
