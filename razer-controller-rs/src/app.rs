@@ -369,6 +369,8 @@ impl App {
                     } else {
                         self.device_dpi = None;
                         self.device_polling = None;
+                        // Alla prossima connessione i valori salvati tornano sul mouse.
+                        self.applied_on_connect = false;
                         let short = truncate_chars(&message, 70);
                         self.dpi_status = format!("Non connesso ({short})");
                         self.dpi_status_ok = false;
@@ -783,24 +785,6 @@ impl App {
         dpi || polling
     }
 
-    /// Invia al mouse i valori correnti. Non scrive il file delle impostazioni.
-    pub(crate) fn write_to_device(&mut self) {
-        if !self.device_connected {
-            self.toast = Some((
-                "Mouse non collegato: valori salvati solo in locale.".into(),
-                Instant::now(),
-            ));
-            return;
-        }
-        let _ = self.dev_tx.send(DevCmd::SetDpi(self.dpi));
-        let _ = self.dev_tx.send(DevCmd::SetPolling(self.polling));
-        self.dpi_status = format!("Invio di {} DPI al mouse.", self.dpi);
-        self.polling_status = format!("Invio di {} Hz al mouse.", self.polling);
-        self.dpi_status_ok = true;
-        self.polling_status_ok = true;
-        self.toast = Some(("Scrittura dei valori sul mouse.".into(), Instant::now()));
-    }
-
     /// Riporta DPI e polling ai valori confermati dal mouse.
     pub(crate) fn revert_to_device(&mut self) {
         if !self.device_connected {
@@ -832,7 +816,7 @@ impl App {
         self.toast = Some(("Valori riportati a quelli del mouse.".into(), Instant::now()));
     }
 
-    /// Scorciatoie: 1-5 cambiano sezione, Ctrl+S scrive, Ctrl+Z ripristina.
+    /// Scorciatoie: 1-5 cambiano sezione, Ctrl+Z ripristina i valori del mouse.
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.wants_keyboard_input() {
             return;
@@ -844,7 +828,7 @@ impl App {
             egui::Key::Num4,
             egui::Key::Num5,
         ];
-        let (write, revert, section) = ctx.input(|input| {
+        let (revert, section) = ctx.input(|input| {
             let command = input.modifiers.command;
             let mut section = None;
             for (index, key) in keys.iter().enumerate() {
@@ -854,7 +838,6 @@ impl App {
                 }
             }
             (
-                command && input.key_pressed(egui::Key::S),
                 command && input.key_pressed(egui::Key::Z),
                 section,
             )
@@ -867,9 +850,6 @@ impl App {
                 3 => Page::Macro,
                 _ => Page::Battery,
             };
-        }
-        if write {
-            self.write_to_device();
         }
         if revert {
             self.revert_to_device();

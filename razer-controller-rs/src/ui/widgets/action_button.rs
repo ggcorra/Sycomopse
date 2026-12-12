@@ -7,7 +7,7 @@ use eframe::egui::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ActionKind {
-    /// Solo per "Scrivi sul dispositivo".
+    /// Azione principale, accento pieno.
     Primary,
     Secondary,
     Ghost,
@@ -18,7 +18,6 @@ pub struct ActionButton<'a> {
     kind: ActionKind,
     enabled: bool,
     dirty: bool,
-    min_width: f32,
 }
 
 impl<'a> ActionButton<'a> {
@@ -28,7 +27,6 @@ impl<'a> ActionButton<'a> {
             kind,
             enabled: true,
             dirty: false,
-            min_width: 0.0,
         }
     }
 
@@ -55,10 +53,6 @@ impl<'a> ActionButton<'a> {
         self
     }
 
-    pub fn min_width(mut self, width: f32) -> Self {
-        self.min_width = width;
-        self
-    }
 }
 
 impl Widget for ActionButton<'_> {
@@ -76,7 +70,7 @@ impl Widget for ActionButton<'_> {
         } else {
             0.0
         };
-        let width = (measured.size().x + tokens::PAD_PANEL * 2.0 + dot).max(self.min_width);
+        let width = measured.size().x + tokens::PAD_PANEL * 2.0 + dot;
         let (rect, response) = ui.allocate_exact_size(
             Vec2::new(width, tokens::CONTROL_H),
             if self.enabled {

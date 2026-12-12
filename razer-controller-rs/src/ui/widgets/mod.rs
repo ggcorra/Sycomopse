@@ -64,7 +64,7 @@ mod tests {
                 assert!(!disabled.changed);
 
                 ui.horizontal(|ui| {
-                    let _ = ui.add(ActionButton::primary("Scrivi sul dispositivo"));
+                    let _ = ui.add(ActionButton::primary("Applica"));
                     let _ = ui.add(ActionButton::secondary("Ripristina").dirty(true));
                     let _ = ui.add(ActionButton::ghost("Annulla"));
                     let _ = ui.add(ActionButton::secondary("Bloccato").enabled(false));

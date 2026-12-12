@@ -303,9 +303,9 @@ fn inspector(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             ui.add_space(tokens::GAP_ROW * 2.0);
             section_label(ui, "Sincronizzazione");
             if app.device_connected {
-                caption(ui, "Ctrl+S scrive DPI e polling sul mouse.");
+                caption(ui, "Ogni modifica si scrive subito sul mouse.");
             } else {
-                caption(ui, "Mouse non collegato: i valori restano in locale.");
+                caption(ui, "Mouse non collegato: i valori restano in locale e partono alla connessione.");
             }
             caption(ui, "Ctrl+Z riporta i valori letti dal mouse.");
 
@@ -336,7 +336,6 @@ fn status_strip(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
         (short(&app.device_message, 64), theme.error)
     };
 
-    let mut do_write = false;
     let mut do_revert = false;
 
     ui.horizontal_centered(|ui| {
@@ -351,17 +350,8 @@ fn status_strip(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(tokens::PAD_PANEL);
-            do_write = ui
-                .add(
-                    ActionButton::primary("Scrivi sul dispositivo")
-                        .enabled(app.device_connected)
-                        .dirty(dirty)
-                        .min_width(150.0),
-                )
-                .clicked();
-            ui.add_space(tokens::GAP_ROW * 0.5);
             do_revert = ui
-                .add(ActionButton::secondary("Ripristina").enabled(dirty))
+                .add(ActionButton::secondary("Ripristina").enabled(dirty).dirty(dirty))
                 .clicked();
             ui.add_space(tokens::GAP_ROW);
             let (sync, sync_color) = if !app.device_connected {
@@ -378,7 +368,7 @@ fn status_strip(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
             );
             ui.add_space(tokens::GAP_ROW * 0.5);
             ui.label(
-                RichText::new("Ctrl+S / Ctrl+Z")
+                RichText::new("Ctrl+Z")
                     .font(theme::font_small())
                     .color(theme.text_muted),
             );
@@ -387,9 +377,6 @@ fn status_strip(app: &mut App, ui: &mut egui::Ui, theme: &Theme) {
 
     if do_revert {
         app.revert_to_device();
-    }
-    if do_write {
-        app.write_to_device();
     }
 }
 

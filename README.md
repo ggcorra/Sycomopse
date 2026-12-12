@@ -127,6 +127,19 @@ Il mouse non salva rimappatura e macro nella memoria interna: questi dati restan
 
 ---
 
+## Salvataggio automatico
+
+Non c'e' un pulsante di conferma. Ogni modifica fa subito tre cose:
+
+1. **DPI e polling**: vanno al mouse appena cambi il valore.
+2. **Rimappatura, macro e autoclicker**: cambiano subito il comportamento.
+3. **Tutto**: viene scritto in `settings.json` nello stesso momento.
+
+Quando l'app parte e il mouse si collega, l'app riapplica DPI e polling salvati. Se spegni e riaccendi il PC, i valori tornano da soli.
+Se il mouse non e' collegato, la modifica resta in `settings.json` e parte alla connessione successiva.
+
+---
+
 ## Scorciatoie globali
 
 Funzionano anche quando l'app e' in background:
@@ -144,4 +157,4 @@ Funzionano anche quando l'app e' in background:
 2. **Giochi con anti-cheat**: possono bloccare `SendInput` e gli hook. Avvia l'app come amministratore.
 3. **Batteria**: il polling a 1000 Hz consuma la pila AA piu' in fretta di 500 Hz o 125 Hz.
 4. **Standby del mouse**: quando il mouse dorme, il livello batteria puo' non rispondere fino al primo movimento.
-5. **System tray**: l'app non ha icona nella tray e non mostra notifiche native. Alla chiusura ferma autoclicker, macro e hook.
+5. **Area di notifica**: la X manda l'app nell'area di notifica e la rimappatura continua a funzionare. Il menu dell'icona ha "Apri" e "Chiudi": "Chiudi" ferma autoclicker, macro, hook e processo.
