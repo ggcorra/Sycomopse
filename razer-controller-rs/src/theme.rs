@@ -6,6 +6,7 @@ use crate::ui::theme::{self as industrial, tokens, Theme};
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)] // Campi legacy: il ponte viene eliminato nella Fase 4.
 pub struct Colors {
     pub dark: bool,
     pub window_bg: Color32,

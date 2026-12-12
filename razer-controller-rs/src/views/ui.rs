@@ -90,15 +90,6 @@ pub fn destructive_button(ui: &mut Ui, c: &Colors, text: &str) -> Response {
     )
 }
 
-pub fn text_button(ui: &mut Ui, c: &Colors, text: &str) -> Response {
-    ui.add(
-        egui::Button::new(RichText::new(text).size(13.0).color(c.accent))
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(6)),
-    )
-}
-
 pub fn switch(ui: &mut Ui, c: &Colors, value: &mut bool) -> Response {
     let (rect, mut response) = ui.allocate_exact_size(Vec2::new(42.0, 24.0), Sense::click());
     if response.clicked() {
