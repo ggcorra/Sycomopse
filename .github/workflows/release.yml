@@ -1,0 +1,35 @@
+name: Release Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "razer-controller-rs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Compila l'app
+        run: cargo build --release --manifest-path razer-controller-rs/Cargo.toml
+
+      - name: Prepara l'eseguibile
+        shell: pwsh
+        run: |
+          Copy-Item "razer-controller-rs/target/release/razer-viper-controller.exe" `
+                    "razer-controller-rs/dist/Razer-Viper-V3-Controller.exe" -Force
+
+      - name: Allega alla release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.0
+          files: razer-controller-rs/dist/Razer-Viper-V3-Controller.exe
