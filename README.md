@@ -1,8 +1,12 @@
-# Razer Viper V3 HyperSpeed - Controller Desktop (Rust)
+# Mouse Control Center (Rust)
 
-Applicazione desktop per Windows 11 per il controllo del mouse **Razer Viper V3 HyperSpeed** (collegamento wireless 2.4 GHz tramite dongle USB HyperSpeed).
+Applicazione desktop per Windows 11 per il controllo dei mouse supportati da
+**OpenMouse**: DPI, frequenza di polling, batteria, rimappatura tasti, macro e
+autoclicker. Mostra la foto del modello collegato.
 
-Scritta in Rust con GUI `egui`/`eframe`, comunicazione HID con `hidapi` e input nativo Win32.
+Scritta in Rust con GUI `egui`/`eframe`; i driver dei mouse vengono dal bundle
+JavaScript di `@openmouse/protocol` eseguito in QuickJS, con trasporto HID
+tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
 ---
 
@@ -13,29 +17,31 @@ razer-controller-rs/
 ├── Cargo.toml                  # Pacchetto razer-viper-controller 2.0.0
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
+├── installer/
+│   └── MouseControlCenter.iss  # Script Inno Setup per l'installer Windows
 ├── installa.ps1                # Compila, installa e crea la voce nel menu Start
 ├── disinstalla.ps1             # Rimuove app e collegamento
 ├── assets/
 │   ├── app_icon.ico            # Icona del collegamento
 │   └── fonts/                  # IBM Plex Sans e JetBrains Mono (licenza OFL)
-├── dist/                       # Eseguibile gia' compilato
+├── dist/                       # Output della build (installer ed eseguibile)
+├── openmouse/                  # Bundle JS dei driver OpenMouse
+│   ├── js/                     # entry.ts, shim e adapter HID
+│   └── dist/bundle.js          # Bundle generato (incluso nel binario)
+├── vendor/openmouse-hid/       # Trasporto HID di OpenMouse (AGPL-3.0)
 └── src/
     ├── main.rs                 # Avvio dell'app
-    ├── app.rs                  # Stato dell'app e finestra principale
-    ├── protocol.rs             # Pacchetti Razer da 91 byte e checksum CRC
-    ├── device.rs               # Comunicazione HID Feature Report
+    ├── app.rs                  # Stato dell'app, worker hardware e finestra
+    ├── openmouse.rs            # Runtime QuickJS, comandi HID, foto modelli
+    ├── device.rs               # Connessione e comandi verso il mouse
+    ├── protocol.rs             # Vecchi pacchetti Razer e checksum CRC (non usati)
     ├── hook.rs                 # Hook WH_MOUSE_LL e SendInput
     ├── input.rs                # Iniezione input
     ├── engine.rs               # Autoclicker e riproduzione macro
     ├── recorder.rs             # Registrazione di macro
     ├── events.rs               # Comandi e eventi tra UI e thread del dispositivo
     ├── settings.rs             # Lettura e scrittura di settings.json
-    ├── ui/
-    │   ├── theme.rs            # Token del tema e famiglie di font
-    │   ├── shell.rs            # Rail, stage, inspector e status strip
-    │   ├── canvas.rs           # Disegno del mouse con i pin numerati
-    │   ├── controls.rs         # Campi, interruttori e righe selezionabili
-    │   └── widgets/            # Pulsanti, slider, segmenti, LED e righe
+    ├── ui/                     # Tema, shell, vetrina del mouse e widget
     └── views/                  # Pagine e finestre modali
 ```
 
@@ -43,7 +49,16 @@ razer-controller-rs/
 
 ## Compilazione
 
-Richiede Windows 11 e Rust stabile:
+Richiede Windows 11 e Rust stabile. Il bundle JS e' gia' incluso; per
+rigenerarlo dopo modifiche a `openmouse/` serve Node.js:
+
+```bash
+cd razer-controller-rs/openmouse
+npm install
+npm run build
+```
+
+Poi:
 
 ```powershell
 cd razer-controller-rs
@@ -51,7 +66,6 @@ cargo run --release
 ```
 
 L'eseguibile e' in `razer-controller-rs\target\release\razer-viper-controller.exe`.
-Una copia gia' compilata e' in `razer-controller-rs\dist\Razer-Viper-V3-Controller.exe`.
 
 Verifiche:
 
@@ -62,15 +76,40 @@ cargo test
 
 ---
 
-## Installazione nel menu Start
+## Installazione
+
+Dalla pagina delle release di GitHub scarica **Mouse-Control-Center-Setup.exe**
+e avvialo. L'installer:
+
+- non richiede permessi di amministratore;
+- installa in `%LOCALAPPDATA%\Programs\MouseControlCenter`;
+- crea il collegamento **Mouse Control Center** nel menu Start (e, se vuoi, sul desktop);
+- conserva `settings.json` durante aggiornamenti e disinstallazione.
+
+La release include anche **Mouse-Control-Center.exe**, la versione portabile.
+
+Per compilare l'installer a mano serve Inno Setup 6:
+
+```powershell
+cd razer-controller-rs
+cargo build --release
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" .\installer\MouseControlCenter.iss
+```
+
+L'installer esce in `dist\Mouse-Control-Center-Setup.exe`. Il workflow
+`.github/workflows/release.yml` compila e prova l'app su `windows-latest` e
+allega installer e versione portabile alla release.
+
+In alternativa, per lo sviluppo:
 
 ```powershell
 cd razer-controller-rs
 powershell -ExecutionPolicy Bypass -File .\installa.ps1
 ```
 
-Lo script compila la versione release (se serve), copia app, icona e `settings.json` in `%LOCALAPPDATA%\Programs\RazerController` e crea il collegamento **Razer Viper V3 Controller**.
-Dopo questo passaggio, digita `Razer` nella ricerca di Windows per aprire l'app.
+Lo script copia app, icona e `settings.json` in
+`%LOCALAPPDATA%\Programs\RazerController` e crea il collegamento storico
+**Razer Viper V3 Controller**.
 
 Per rimuovere app e collegamento:
 
@@ -80,63 +119,39 @@ powershell -ExecutionPolicy Bypass -File .\disinstalla.ps1
 
 ---
 
-## Protocollo hardware
+## Mouse supportati e foto
 
-Il mouse comunica tramite il dongle USB HyperSpeed 2.4 GHz:
+L'app usa i driver di **OpenMouse**: all'avvio elenca le interfacce HID
+riconosciute, prova i driver associati e usa il primo che risponde. Nella UI
+mostra nome, marca, driver, VID/PID, limiti DPI e frequenze di polling letti dal
+mouse. Rimappatura tasti, macro e autoclicker restano funzioni software.
 
-- **Vendor ID (VID)**: `0x1532` (Razer Inc.)
-- **Product ID (PID)**: `0x00B8` (Razer Viper V3 HyperSpeed)
+La foto del modello viene risolta con la mappa di OpenMouse
+(`device-images.ts`), scaricata da `https://img.openmouse.app/<file>` al primo
+uso e salvata nella cache locale (`%LOCALAPPDATA%\MouseControlCenter\device-art`).
+Se la foto o la rete non sono disponibili, resta la sagoma generica.
 
-### Struttura del Feature Report (90 byte, Report ID `0x00` anteposto)
+Su Windows il trasporto HID e' `openmouse-hid`; su Linux/macOS l'app parte in
+sola lettura dell'interfaccia senza comunicazione HID.
 
-Ogni scambio usa `hid_send_feature_report` / `hid_get_feature_report`, per 91 byte totali:
-
-1. **Byte 0**: `Status` (`0x00` in invio, `0x02` in risposta indica successo).
-2. **Byte 1**: `Transaction ID`.
-3. **Byte 2-3**: `Remaining Packets` (Big Endian).
-4. **Byte 4**: `Protocol Type`.
-5. **Byte 5**: `Data Size`.
-6. **Byte 6**: `Command Class`.
-7. **Byte 7**: `Command ID`.
-8. **Byte 8-87**: `Arguments` (fino a 80 byte).
-9. **Byte 88**: `CRC` (XOR dal byte 2 al byte 87).
-10. **Byte 89**: riserva (`0x00`).
-
-### Comandi supportati
-
-- **Batteria**: classe `0x07`, comando `0x80`. Il valore `0..255` diventa percentuale con `round(val / 255.0 * 100)`.
-- **Ricarica**: classe `0x07`, comando `0x84`. Ritorna `1` se in carica.
-- **Lettura DPI**: classe `0x04`, comando `0x85`. Assi X e Y su due byte ciascuno.
-- **Scrittura DPI**: classe `0x04`, comando `0x05`.
-- **Lettura polling rate**: classe `0x00`, comando `0x85`. Divisore `0x01` = 1000 Hz, `0x02` = 500 Hz, `0x08` = 125 Hz.
-- **Scrittura polling rate**: classe `0x00`, comando `0x05`. L'app rilegge subito il valore dal mouse per confermarlo.
-
----
-
-## Funzioni hardware e funzioni software
-
-| Funzione | Livello | Dettagli |
-| :--- | :--- | :--- |
-| **DPI** | Hardware | Scritto nei registri del sensore Razer Focus Pro 30K. |
-| **Polling rate** | Hardware | Solo 125, 500 e 1000 Hz. Il Viper V3 HyperSpeed non supporta 250 Hz. |
-| **Batteria e ricarica** | Hardware | Lettura dello stato del mouse. |
-| **Rimappatura tasti** | Software | Hook `WH_MOUSE_LL`: il click originale viene soppresso e ne viene generato uno nuovo. |
-| **Autoclicker e macro** | Software | Thread in background con tempi ad alta risoluzione. |
-
-Il mouse non salva rimappatura e macro nella memoria interna: questi dati restano in `settings.json`.
+Scrittura hardware disponibile: **DPI** e **frequenza di polling** (i valori
+supportati dipendono dal driver del modello). Batteria e stato vengono letti
+dal driver se il mouse li riporta.
 
 ---
 
 ## Salvataggio automatico
 
-Non c'e' un pulsante di conferma. Ogni modifica fa subito tre cose:
+Non c'e' un pulsante di conferma. Ogni modifica fa subito due cose:
 
 1. **DPI e polling**: vanno al mouse appena cambi il valore.
-2. **Rimappatura, macro e autoclicker**: cambiano subito il comportamento.
-3. **Tutto**: viene scritto in `settings.json` nello stesso momento.
+2. **Rimappatura, macro e autoclicker**: cambiano subito il comportamento e
+   vengono scritti in `settings.json`.
 
-Quando l'app parte e il mouse si collega, l'app riapplica DPI e polling salvati. Se spegni e riaccendi il PC, i valori tornano da soli.
-Se il mouse non e' collegato, la modifica resta in `settings.json` e parte alla connessione successiva.
+Alla connessione l'app legge dal mouse i valori attuali (DPI, polling,
+batteria) e non sovrascrive i valori salvati. Se il mouse non e' collegato, la
+modifica resta in `settings.json` e viene inviata quando selezioni il profilo o
+cambi il valore con il mouse collegato.
 
 ---
 
@@ -153,8 +168,27 @@ Funzionano anche quando l'app e' in background:
 
 ## Limiti noti
 
-1. **Razer Synapse**: se e' aperto, puo' bloccare l'accesso HID. Chiudilo prima di usare l'app.
-2. **Giochi con anti-cheat**: possono bloccare `SendInput` e gli hook. Avvia l'app come amministratore.
-3. **Batteria**: il polling a 1000 Hz consuma la pila AA piu' in fretta di 500 Hz o 125 Hz.
-4. **Standby del mouse**: quando il mouse dorme, il livello batteria puo' non rispondere fino al primo movimento.
-5. **Area di notifica**: la X manda l'app nell'area di notifica e la rimappatura continua a funzionare. Il menu dell'icona ha "Apri" e "Chiudi": "Chiudi" ferma autoclicker, macro, hook e processo.
+1. **Software proprietario del mouse**: se e' aperto (Synapse, G HUB, ecc.),
+   puo' bloccare l'accesso HID. Chiudilo prima di usare l'app.
+2. **Giochi con anti-cheat**: possono bloccare `SendInput` e gli hook. Avvia
+   l'app come amministratore.
+3. **Batteria**: il polling piu' alto consuma la pila piu' in fretta.
+4. **Standby del mouse**: quando il mouse dorme, il livello batteria puo' non
+   rispondere fino al primo movimento.
+5. **Area di notifica**: la X manda l'app nell'area di notifica e la
+   rimappatura continua a funzionare. Il menu dell'icona ha "Apri" e "Chiudi":
+   "Chiudi" ferma autoclicker, macro, hook e processo.
+6. **Foto**: al primo uso di un modello serve la connessione a internet.
+
+---
+
+## Licenza e attribuzione
+
+Questo progetto include codice e driver di
+[OpenMouse](https://github.com/OpenMouse-Project/openmouse)
+(`openmouse/js`, `openmouse/dist/bundle.js`, `vendor/openmouse-hid` e
+`src/openmouse.rs`, derivato da OpenMouse Desktop), Copyright OpenMouse Project,
+licenza **AGPL-3.0-or-later**.
+
+Di conseguenza il progetto e' distribuito con licenza **AGPL-3.0-or-later**:
+vedi [LICENSE](LICENSE).

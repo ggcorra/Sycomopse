@@ -1,9 +1,10 @@
-//! Comunicazione HID con il Razer Viper V3 HyperSpeed (dongle 2.4 GHz).
-//! Usa hidapi, la stessa libreria della vecchia applicazione Python.
+//! Dispositivo HID generico pilotato dai driver OpenMouse (`@openmouse/protocol`).
+//!
+//! Ogni operazione apre l'interfaccia, esegue il comando e la richiude, come fa
+//! OpenMouse Desktop: tenere aperto il dispositivo blocca l'input su vari mouse.
 
-use crate::protocol::{RAZER_VENDOR_ID, RAZER_VIPER_V3_HYPERSPEED_PID};
-#[cfg(not(windows))]
-use crate::protocol::BatteryStatus;
+use crate::openmouse::MouseRuntime;
+use serde_json::Value;
 use std::fmt;
 
 #[derive(Debug, Clone)]
@@ -29,395 +30,346 @@ impl fmt::Display for DeviceError {
 
 impl std::error::Error for DeviceError {}
 
-#[cfg(windows)]
-mod imp {
-    use super::*;
-    use crate::protocol::{self, *};
-    use hidapi::{HidApi, HidDevice};
-    use std::collections::BTreeMap;
-    use std::thread::sleep;
-    use std::time::Duration;
+/// Dati del mouse letti dal driver OpenMouse.
+#[derive(Clone, Debug)]
+pub struct DeviceInfo {
+    pub key: String,
+    pub name: String,
+    pub brand: String,
+    pub driver: String,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub dpi: i32,
+    pub dpi_min: i32,
+    pub dpi_max: i32,
+    pub dpi_step: i32,
+    pub polling_rate: i32,
+    pub supported_polling_rates: Vec<i32>,
+    pub battery_percent: Option<u8>,
+    pub charging: bool,
+    pub battery_state: String,
+}
 
-    struct Candidate {
-        pid: u16,
-        name: String,
-        path: std::ffi::CString,
+impl Default for DeviceInfo {
+    fn default() -> Self {
+        DeviceInfo {
+            key: String::new(),
+            name: "Mouse".into(),
+            brand: String::new(),
+            driver: String::new(),
+            vendor_id: 0,
+            product_id: 0,
+            dpi: 0,
+            dpi_min: 100,
+            dpi_max: 30000,
+            dpi_step: 50,
+            polling_rate: 0,
+            supported_polling_rates: Vec::new(),
+            battery_percent: None,
+            charging: false,
+            battery_state: String::new(),
+        }
+    }
+}
+
+pub struct Device {
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub product_name: String,
+    pub is_connected: bool,
+    pub last_scan: Vec<String>,
+    pub info: Option<DeviceInfo>,
+    runtime: MouseRuntime,
+    key: Option<String>,
+    brand: String,
+}
+
+impl Device {
+    pub fn new(runtime: MouseRuntime) -> Self {
+        Device {
+            vendor_id: 0,
+            product_id: 0,
+            product_name: "Mouse".into(),
+            is_connected: false,
+            last_scan: Vec::new(),
+            info: None,
+            runtime,
+            key: None,
+            brand: String::new(),
+        }
     }
 
-    pub struct Device {
-        pub vendor_id: u16,
-        pub product_id: u16,
-        pub product_name: String,
-        pub is_connected: bool,
-        pub last_scan: Vec<String>,
-        handle: Option<HidDevice>,
+    fn call(&self, function: &'static str, arg: Option<String>) -> Result<String, DeviceError> {
+        self.runtime.call(function, arg).map_err(DeviceError::Comm)
     }
 
-    impl Device {
-        pub fn new(vendor_id: u16, product_id: u16) -> Self {
-            Device {
+    pub fn connect(&mut self) -> Result<(), DeviceError> {
+        self.disconnect();
+        self.last_scan.clear();
+        let listed = self.call("listCandidates", None)?;
+        let candidates: Vec<Value> = serde_json::from_str(&listed)
+            .map_err(|e| DeviceError::Comm(format!("Risposta ricerca non valida: {e}")))?;
+        if candidates.is_empty() {
+            let msg = "Nessun mouse compatibile rilevato. Collega un mouse supportato da OpenMouse e riprova.".to_string();
+            self.last_scan
+                .push("Interfacce HID con un driver OpenMouse: 0.".into());
+            return Err(DeviceError::NotFound(msg));
+        }
+        self.last_scan
+            .push(format!("Interfacce compatibili trovate: {}.", candidates.len()));
+
+        let mut errors: Vec<String> = Vec::new();
+        for candidate in &candidates {
+            let Some(entry) = candidate.get("info") else {
+                continue;
+            };
+            let key = entry
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if key.is_empty() {
+                continue;
+            }
+            let vendor_id = entry.get("vendorId").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let product_id = entry.get("productId").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let product = entry
+                .get("productString")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let brands: Vec<String> = candidate
+                .get("brands")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            self.last_scan.push(format!(
+                "Provo {:04X}:{:04X} {}{}",
                 vendor_id,
                 product_id,
-                product_name: "Razer Viper V3 HyperSpeed".into(),
-                is_connected: false,
-                last_scan: Vec::new(),
-                handle: None,
-            }
-        }
-
-        pub fn connect(&mut self) -> Result<(), DeviceError> {
-            self.disconnect();
-            self.last_scan.clear();
-
-            let api = match HidApi::new() {
-                Ok(api) => api,
-                Err(e) => {
-                    let msg = format!("Impossibile avviare hidapi: {e}");
-                    self.last_scan.push(msg.clone());
-                    return Err(DeviceError::Comm(msg));
+                if product.is_empty() { "(senza nome)" } else { &product },
+                if brands.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", brands.join(", "))
                 }
-            };
-
-            let mut total = 0usize;
-            let mut candidates: Vec<Candidate> = Vec::new();
-            let mut pids: BTreeMap<u16, usize> = BTreeMap::new();
-            for info in api.device_list() {
-                total += 1;
-                if info.vendor_id() != self.vendor_id {
-                    continue;
-                }
-                let pid = info.product_id();
-                *pids.entry(pid).or_default() += 1;
-                candidates.push(Candidate {
-                    pid,
-                    name: info.product_string().unwrap_or("").to_string(),
-                    path: info.path().to_owned(),
-                });
-            }
-
-            self.last_scan
-                .push(format!("Interfacce HID viste da Windows: {total}."));
-
-            if candidates.is_empty() {
-                let msg = "Nessuna interfaccia Razer (VID 1532) rilevata. Controlla il dongle USB e riprova.".to_string();
-                self.last_scan.push(msg.clone());
-                return Err(DeviceError::NotFound(msg));
-            }
-
-            let list = pids
-                .iter()
-                .map(|(pid, count)| format!("PID {pid:04X} x{count}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.last_scan
-                .push(format!("Interfacce Razer: {list}."));
-
-            // Prima il PID del Viper V3 HyperSpeed, poi le altre interfacce Razer.
-            candidates.sort_by_key(|candidate| u8::from(candidate.pid != self.product_id));
-
-            let mut opened = 0usize;
-            let mut chosen: Option<(HidDevice, u16, String)> = None;
-            for candidate in &candidates {
-                match api.open_path(&candidate.path) {
-                    Ok(handle) => {
-                        opened += 1;
-                        if Self::probe(&handle) {
-                            chosen = Some((handle, candidate.pid, candidate.name.clone()));
-                            break;
-                        }
-                    }
-                    Err(e) => {
-                        self.last_scan.push(format!(
-                            "PID {:04X}: apertura non riuscita ({e}).",
-                            candidate.pid
-                        ));
-                    }
-                }
-            }
-
-            self.last_scan.push(format!(
-                "Interfacce aperte: {opened} di {}.",
-                candidates.len()
             ));
 
-            let Some((handle, pid, name)) = chosen else {
-                let msg = if opened == 0 {
-                    format!(
-                        "Trovate {} interfacce Razer, ma Windows non permette di aprirle. Chiudi Razer Synapse e riprova.",
-                        candidates.len()
-                    )
-                } else {
-                    format!(
-                        "Trovate {} interfacce Razer, ma il mouse non risponde. Muovi il mouse, chiudi Razer Synapse e riprova.",
-                        candidates.len()
-                    )
-                };
-                self.last_scan.push(msg.clone());
-                return Err(if opened == 0 {
-                    DeviceError::AccessDenied(msg)
-                } else {
-                    DeviceError::Protocol(msg)
-                });
-            };
-
-            self.handle = Some(handle);
-            self.product_id = pid;
-            if !name.is_empty() {
-                self.product_name = name;
-            }
-            self.is_connected = true;
-            self.last_scan.push(format!(
-                "Connesso: PID {:04X} {}.",
-                self.product_id, self.product_name
-            ));
-            Ok(())
-        }
-
-        fn probe(handle: &HidDevice) -> bool {
-            for attempt in 0..3u64 {
-                let report =
-                    protocol::build_razer_report(CMD_CLASS_POWER, CMD_ID_GET_BATTERY, 0, &[]);
-                if handle.send_feature_report(&report).is_err() {
-                    sleep(Duration::from_millis(40));
-                    continue;
-                }
-                sleep(Duration::from_millis(80 + attempt * 30));
-                for _ in 0..6 {
-                    let mut response = [0u8; REPORT_LEN];
-                    match handle.get_feature_report(&mut response) {
-                        Ok(n) if n >= REPORT_LEN && response[1] == STATUS_SUCCESS => return true,
-                        Ok(n) if n >= REPORT_LEN && response[1] == STATUS_BUSY => {
-                            sleep(Duration::from_millis(40));
-                            continue;
-                        }
-                        _ => break,
-                    }
-                }
-            }
-            false
-        }
-
-        pub fn disconnect(&mut self) {
-            self.handle = None;
-            self.is_connected = false;
-        }
-
-        fn transaction(&mut self, report: &[u8; REPORT_LEN]) -> Result<[u8; REPORT_LEN], DeviceError> {
-            let result = match self.handle.as_ref() {
-                Some(handle) => Self::run_transaction(handle, report),
-                None => return Err(DeviceError::NotConnected),
-            };
-            if result.is_err() {
-                self.disconnect();
-            }
-            result
-        }
-
-        fn run_transaction(
-            handle: &HidDevice,
-            report: &[u8; REPORT_LEN],
-        ) -> Result<[u8; REPORT_LEN], DeviceError> {
-            let mut last_error = "nessuna risposta".to_string();
-            for attempt in 0..3u64 {
-                if let Err(e) = handle.send_feature_report(report) {
-                    last_error = format!("invio rifiutato ({e})");
-                    sleep(Duration::from_millis(40));
-                    continue;
-                }
-
-                sleep(Duration::from_millis(70 + attempt * 30));
-
-                for _ in 0..6 {
-                    let mut response = [0u8; REPORT_LEN];
-                    match handle.get_feature_report(&mut response) {
-                        Ok(n) if n >= REPORT_LEN => {
-                            if response[1] == STATUS_BUSY {
-                                sleep(Duration::from_millis(40));
-                                continue;
+            match self.call("connect", Some(key.clone())) {
+                Ok(reply) => {
+                    let connected: Value = serde_json::from_str(&reply).map_err(|e| {
+                        DeviceError::Comm(format!("Risposta connessione non valida: {e}"))
+                    })?;
+                    let status = connected.get("status").cloned().unwrap_or(Value::Null);
+                    let brand = connected
+                        .get("brand")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let driver = connected
+                        .get("driver")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let name = status
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            if product.is_empty() {
+                                key.clone()
+                            } else {
+                                product.clone()
                             }
-                            return Ok(response);
+                        });
+
+                    let mut info = DeviceInfo {
+                        key: key.clone(),
+                        name: name.clone(),
+                        brand: brand.clone(),
+                        driver: driver.clone(),
+                        vendor_id,
+                        product_id,
+                        ..DeviceInfo::default()
+                    };
+                    info.dpi = status
+                        .get("dpi")
+                        .and_then(Value::as_f64)
+                        .map(|v| v.round() as i32)
+                        .filter(|v| *v > 0)
+                        .unwrap_or(0);
+                    info.polling_rate = status
+                        .get("pollingRateHz")
+                        .and_then(Value::as_f64)
+                        .map(|v| v.round() as i32)
+                        .filter(|v| *v > 0)
+                        .unwrap_or(0);
+                    info.supported_polling_rates = status
+                        .get("supportedPollingRates")
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_f64)
+                                .map(|v| v.round() as i32)
+                                .filter(|v| *v > 0)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    if let Some(limits) = status.get("dpiLimits") {
+                        if let Some(value) = limits
+                            .get("min")
+                            .and_then(Value::as_f64)
+                            .filter(|v| *v > 0.0)
+                        {
+                            info.dpi_min = value.round() as i32;
                         }
-                        Ok(n) => {
-                            last_error = format!("risposta corta ({n} byte)");
-                            break;
+                        if let Some(value) = limits
+                            .get("max")
+                            .and_then(Value::as_f64)
+                            .filter(|v| *v > 0.0)
+                        {
+                            info.dpi_max = value.round() as i32;
                         }
-                        Err(e) => {
-                            last_error = format!("lettura fallita ({e})");
-                            break;
+                        if let Some(value) = limits
+                            .get("step")
+                            .and_then(Value::as_f64)
+                            .filter(|v| *v > 0.0)
+                        {
+                            info.dpi_step = value.round() as i32;
                         }
                     }
+                    if info.dpi_max < info.dpi_min {
+                        info.dpi_max = info.dpi_min;
+                    }
+                    info.battery_percent = status
+                        .get("batteryPercent")
+                        .and_then(Value::as_f64)
+                        .map(|v| v.clamp(0.0, 100.0).round() as u8);
+                    info.battery_state = status
+                        .get("batteryState")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    info.charging = matches!(
+                        info.battery_state.as_str(),
+                        "Charging" | "Charging slowly"
+                    );
+
+                    self.key = Some(key);
+                    self.brand = brand;
+                    self.vendor_id = vendor_id;
+                    self.product_id = product_id;
+                    self.product_name = name;
+                    self.is_connected = true;
+                    self.last_scan.push(format!(
+                        "Connesso: {} ({}, driver {}).",
+                        self.product_name, self.brand, driver
+                    ));
+                    self.info = Some(info);
+                    return Ok(());
                 }
-                sleep(Duration::from_millis(40));
-            }
-
-            Err(DeviceError::Comm(format!(
-                "Comunicazione HID non riuscita: {last_error}."
-            )))
-        }
-
-        pub fn get_battery_status(&mut self) -> Result<BatteryStatus, DeviceError> {
-            let report =
-                protocol::build_razer_report(CMD_CLASS_POWER, CMD_ID_GET_BATTERY, 0, &[]);
-            let response = self.transaction(&report)?;
-            let (level, raw) = protocol::parse_battery_response(&response).ok_or_else(|| {
-                DeviceError::Protocol(
-                    "Impossibile interpretare la risposta della batteria dal mouse.".into(),
-                )
-            })?;
-
-            let charging_report =
-                protocol::build_razer_report(CMD_CLASS_POWER, CMD_ID_GET_CHARGING, 0, &[]);
-            let charging = self
-                .transaction(&charging_report)
-                .ok()
-                .and_then(|resp| protocol::parse_charging_response(&resp))
-                .unwrap_or(false);
-
-            Ok(BatteryStatus {
-                level,
-                raw,
-                charging,
-            })
-        }
-
-        pub fn set_dpi(&mut self, dpi_x: i32, dpi_y: i32) -> Result<(), DeviceError> {
-            let x = dpi_x.clamp(100, 30000) as u16;
-            let y = dpi_y.clamp(100, 30000) as u16;
-            let args = [
-                0x00,
-                (x >> 8) as u8,
-                (x & 0xFF) as u8,
-                (y >> 8) as u8,
-                (y & 0xFF) as u8,
-            ];
-            let report = protocol::build_razer_report(CMD_CLASS_DPI, CMD_ID_SET_DPI, 0x07, &args);
-            let response = self.transaction(&report)?;
-            if response[1] != STATUS_SUCCESS {
-                return Err(DeviceError::Protocol(format!(
-                    "Scrittura DPI rifiutata dal mouse (Status: {}).",
-                    response[1]
-                )));
-            }
-            Ok(())
-        }
-
-        pub fn get_polling_rate(&mut self) -> Result<u32, DeviceError> {
-            let report = protocol::build_razer_report(
-                CMD_CLASS_SYSTEM,
-                CMD_ID_GET_POLLING_RATE,
-                0x01,
-                &[0x00],
-            );
-            let response = self.transaction(&report)?;
-            protocol::parse_polling_rate_response(&response)
-                .ok_or_else(|| DeviceError::Protocol("Impossibile leggere il polling rate hardware.".into()))
-        }
-
-        pub fn set_polling_rate(&mut self, rate_hz: u32) -> Result<(), DeviceError> {
-            let Some(byte) = protocol::polling_rate_to_byte(rate_hz) else {
-                return Err(DeviceError::Protocol(format!(
-                    "Frequenza {rate_hz} Hz non supportata dal Viper V3 HyperSpeed. Valori ammessi: 125, 500, 1000."
-                )));
-            };
-            let report = protocol::build_razer_report(
-                CMD_CLASS_SYSTEM,
-                CMD_ID_SET_POLLING_RATE,
-                0x01,
-                &[byte],
-            );
-            let response = self.transaction(&report)?;
-            if response[1] != STATUS_SUCCESS {
-                return Err(DeviceError::Protocol(format!(
-                    "Impostazione Polling Rate rifiutata dal mouse (Status: {}).",
-                    response[1]
-                )));
-            }
-
-            // Conferma dal mouse: il comando può essere accettato senza effetto.
-            sleep(Duration::from_millis(90));
-            let mut last_read: Option<u32> = None;
-            for _ in 0..3 {
-                match self.get_polling_rate() {
-                    Ok(actual) if actual == rate_hz => return Ok(()),
-                    Ok(actual) => last_read = Some(actual),
-                    Err(_) => {}
+                Err(e) => {
+                    let message = e.to_string();
+                    self.last_scan
+                        .push(format!("{:04X}:{:04X}: {message}", vendor_id, product_id));
+                    errors.push(format!(
+                        "{}: {message}",
+                        if product.is_empty() { &key } else { &product }
+                    ));
                 }
-                sleep(Duration::from_millis(80));
-            }
-
-            match last_read {
-                Some(actual) => Err(DeviceError::Protocol(format!(
-                    "Il mouse non ha applicato la frequenza: richiesti {rate_hz} Hz, il mouse riporta {actual} Hz."
-                ))),
-                None => Err(DeviceError::Protocol(
-                    "Il mouse non ha confermato la nuova frequenza. Rileggi il valore e riprova.".into(),
-                )),
-            }
-        }
-    }
-
-    impl Drop for Device {
-        fn drop(&mut self) {
-            self.disconnect();
-        }
-    }
-}
-
-#[cfg(not(windows))]
-mod imp {
-    use super::*;
-
-    pub struct Device {
-        pub vendor_id: u16,
-        pub product_id: u16,
-        pub product_name: String,
-        pub is_connected: bool,
-        pub last_scan: Vec<String>,
-    }
-
-    impl Device {
-        pub fn new(vendor_id: u16, product_id: u16) -> Self {
-            Device {
-                vendor_id,
-                product_id,
-                product_name: "Razer Viper V3 HyperSpeed".into(),
-                is_connected: false,
-                last_scan: Vec::new(),
             }
         }
 
-        pub fn connect(&mut self) -> Result<(), DeviceError> {
-            self.is_connected = false;
-            self.last_scan = vec!["Comunicazione HID disponibile solo su Windows.".into()];
-            Err(DeviceError::Protocol(
-                "Comunicazione HID disponibile solo su Windows.".into(),
-            ))
-        }
-
-        pub fn disconnect(&mut self) {
-            self.is_connected = false;
-        }
-
-        pub fn get_battery_status(&mut self) -> Result<BatteryStatus, DeviceError> {
-            Err(DeviceError::NotConnected)
-        }
-
-        pub fn set_dpi(&mut self, _dpi_x: i32, _dpi_y: i32) -> Result<(), DeviceError> {
-            Err(DeviceError::NotConnected)
-        }
-
-        pub fn get_polling_rate(&mut self) -> Result<u32, DeviceError> {
-            Err(DeviceError::NotConnected)
-        }
-
-        pub fn set_polling_rate(&mut self, _rate_hz: u32) -> Result<(), DeviceError> {
-            Err(DeviceError::NotConnected)
-        }
+        let msg = if let Some(first) = errors.first() {
+            format!(
+                "Nessun driver OpenMouse ha risposto. {}",
+                crate::app::truncate_chars(first, 160)
+            )
+        } else {
+            "Nessun driver OpenMouse ha risposto.".to_string()
+        };
+        Err(DeviceError::Protocol(msg))
     }
-}
 
-pub use imp::Device;
+    pub fn disconnect(&mut self) {
+        self.is_connected = false;
+        self.key = None;
+        self.info = None;
+    }
 
-pub fn new_device() -> Device {
-    Device::new(RAZER_VENDOR_ID, RAZER_VIPER_V3_HYPERSPEED_PID)
+    /// Rilegge lo stato dal mouse (percorso batteria/lettura).
+    pub fn refresh_status(&mut self) -> Result<DeviceInfo, DeviceError> {
+        let key = self.key.clone().ok_or(DeviceError::NotConnected)?;
+        let reply = self.call("connectBattery", Some(key))?;
+        let connected: Value = serde_json::from_str(&reply)
+            .map_err(|e| DeviceError::Comm(format!("Risposta stato non valida: {e}")))?;
+        let status = connected.get("status").cloned().unwrap_or(Value::Null);
+        let mut info = self.info.clone().unwrap_or_default();
+        if let Some(value) = status.get("batteryPercent").and_then(Value::as_f64) {
+            info.battery_percent = Some(value.clamp(0.0, 100.0).round() as u8);
+        }
+        if let Some(state) = status.get("batteryState").and_then(Value::as_str) {
+            info.battery_state = state.to_string();
+            info.charging = matches!(state, "Charging" | "Charging slowly");
+        }
+        if let Some(value) = status
+            .get("dpi")
+            .and_then(Value::as_f64)
+            .map(|v| v.round() as i32)
+            .filter(|v| *v > 0)
+        {
+            info.dpi = value;
+        }
+        if let Some(value) = status
+            .get("pollingRateHz")
+            .and_then(Value::as_f64)
+            .map(|v| v.round() as i32)
+            .filter(|v| *v > 0)
+        {
+            info.polling_rate = value;
+        }
+        self.info = Some(info.clone());
+        Ok(info)
+    }
+
+    fn write(&mut self, action: &str, value: i64) -> Result<i64, DeviceError> {
+        let key = self.key.clone().ok_or(DeviceError::NotConnected)?;
+        let arg = serde_json::json!({
+            "key": key,
+            "brand": self.brand,
+            "action": action,
+            "value": value,
+        })
+        .to_string();
+        let reply = self.call("write", Some(arg))?;
+        let applied = serde_json::from_str::<Value>(&reply)
+            .ok()
+            .and_then(|v| v.as_f64())
+            .map(|v| v.round() as i64)
+            .unwrap_or(value);
+        if let Some(info) = self.info.as_mut() {
+            match action {
+                "dpi" => info.dpi = applied as i32,
+                "pollingRate" => info.polling_rate = applied as i32,
+                _ => {}
+            }
+        }
+        Ok(applied)
+    }
+
+    pub fn set_dpi(&mut self, dpi_x: i32, _dpi_y: i32) -> Result<i32, DeviceError> {
+        self.write("dpi", dpi_x as i64).map(|v| v as i32)
+    }
+
+    pub fn set_polling_rate(&mut self, rate_hz: u32) -> Result<i32, DeviceError> {
+        self.write("pollingRate", rate_hz as i64).map(|v| v as i32)
+    }
 }

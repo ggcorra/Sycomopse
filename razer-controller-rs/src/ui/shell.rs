@@ -71,13 +71,14 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
     ui.spacing_mut().item_spacing.y = tokens::NAV_ITEM_GAP;
 
     ui.add_space(tokens::SPACE_5);
+    let device_name = app.short_name();
     ui.horizontal(|ui| {
         ui.add_space(tokens::SPACE_5);
         logo(ui, theme);
         ui.add_space(tokens::SPACE_3);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = tokens::SPACE_1;
-            text::h2(ui, "Viper V3");
+            text::h2(ui, &device_name);
             text::hint(ui, "Control Center");
         });
     });
@@ -262,7 +263,7 @@ fn device_card(app: &App, ui: &mut Ui, theme: &Theme) {
     ui.painter().text(
         Pos2::new(left + tokens::ICON_INLINE + tokens::SPACE_2, top + tokens::SPACE_2),
         Align2::LEFT_CENTER,
-        "Viper V3",
+        app.short_name(),
         FontId::new(tokens::font::LABEL_SIZE, theme::family_medium()),
         theme.text_primary,
     );
@@ -438,7 +439,7 @@ fn showcase(app: &mut App, ui: &mut Ui, theme: &Theme) {
         _ => None,
     };
 
-    if let Some(index) = canvas::mouse_canvas(ui, theme, inner, annotation) {
+    if let Some(index) = canvas::mouse_canvas(ui, theme, inner, annotation, app.photo.as_ref()) {
         app.page = Page::Remap;
         crate::views::remap::open_editor(app, index);
     }
@@ -447,7 +448,7 @@ fn showcase(app: &mut App, ui: &mut Ui, theme: &Theme) {
 
 fn status_badge(ui: &mut Ui, app: &App, theme: &Theme, area: Rect) {
     let (label, color, hollow) = if app.device_connected {
-        ("2.4 GHz · Collegato", theme.synced, false)
+        ("Collegato", theme.synced, false)
     } else if app.device_connecting {
         ("Ricerca hardware", theme.text_secondary, true)
     } else {

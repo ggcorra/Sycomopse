@@ -15,10 +15,7 @@ use crate::ui::widgets::{
 use crate::views::common::{gap, section};
 use eframe::egui::{self, Align2, FontId, Sense, Ui, Vec2};
 
-/// Unico intervallo DPI per input e slider.
-const DPI_MIN: i32 = 100;
-const DPI_MAX: i32 = 30000;
-
+/// Preset comuni: vengono filtrati sui limiti del mouse connesso.
 const PRESETS: [(i32, &str); 6] = [
     (400, "400"),
     (800, "800"),
@@ -33,7 +30,15 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let mut dpi_value = app.dpi;
     let mut new_profile = false;
     let mut delete_profile = false;
-    let range_text = format!("Da {DPI_MIN} a {DPI_MAX}");
+    let dpi_min = app.dpi_min.max(1);
+    let dpi_max = app.dpi_max.max(dpi_min + 1);
+    let dpi_step = app.dpi_step.max(1);
+    let range_text = format!("Da {dpi_min} a {dpi_max}");
+    let presets: Vec<(i32, &str)> = PRESETS
+        .iter()
+        .copied()
+        .filter(|(value, _)| *value >= dpi_min && *value <= dpi_max)
+        .collect();
 
     section(ui, "Sensibilità");
     card(ui, |ui| {
@@ -73,7 +78,7 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
             if number_input(
                 ui,
                 &mut exact,
-                DPI_MIN as i64..=DPI_MAX as i64,
+                dpi_min as i64..=dpi_max as i64,
                 "DPI",
                 tokens::FIELD_W_DPI,
             ) {
@@ -83,14 +88,14 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
 
         let slider = Slider::new(
             "dpi_slider",
-            dpi_value.clamp(DPI_MIN, DPI_MAX),
-            DPI_MIN,
-            DPI_MAX,
+            dpi_value.clamp(dpi_min, dpi_max),
+            dpi_min,
+            dpi_max,
         )
-        .step(50)
-        .fine_step(10)
+        .step(dpi_step)
+        .fine_step((dpi_step / 5).max(1))
         .unit("DPI")
-        .default_value(app.dpi.clamp(DPI_MIN, DPI_MAX))
+        .default_value(app.dpi.clamp(dpi_min, dpi_max))
         .enabled(app.pending_dpi.is_none())
         .show(ui, &theme);
         if slider.changed {
@@ -98,14 +103,17 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
         }
 
         ui.add_space(tokens::SPACE_2);
-        let selected = PRESETS
-            .iter()
-            .position(|(preset, _)| *preset == dpi_value)
-            .map(|index| PRESETS[index].0);
-        let segmented = SegmentedControl::new("dpi_presets", &PRESETS, selected).show(ui, &theme);
-        if segmented.changed {
-            if let Some(value) = segmented.selected {
-                dpi_value = value;
+        if !presets.is_empty() {
+            let selected = presets
+                .iter()
+                .position(|(preset, _)| *preset == dpi_value)
+                .map(|index| presets[index].0);
+            let segmented =
+                SegmentedControl::new("dpi_presets", &presets, selected).show(ui, &theme);
+            if segmented.changed {
+                if let Some(value) = segmented.selected {
+                    dpi_value = value;
+                }
             }
         }
     });
@@ -131,8 +139,13 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     gap(ui);
     section(ui, "Sistema");
     card(ui, |ui| {
-        setting_row(ui, "Protocollo", None, |ui| {
-            text::caption(ui, "Razer · 90 byte");
+        setting_row(ui, "Driver", None, |ui| {
+            let driver = if app.device_driver.trim().is_empty() {
+                "—".to_string()
+            } else {
+                app.device_driver.clone()
+            };
+            text::caption(ui, &driver);
         });
         let hotkey = app.settings.hotkey("switch_profile", "F7");
         setting_row_last(ui, "Scorciatoia cambio profilo", None, |ui| {

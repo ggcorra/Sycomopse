@@ -198,7 +198,14 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.circle(12.0, 17.0, 0.9);
         }
         Icon::Pencil => {
-            pen.poly(&[(16.0, 3.0), (21.0, 8.0), (8.0, 21.0), (3.0, 21.0), (3.0, 16.0)]);
+            pen.poly(&[
+                (16.0, 3.0),
+                (21.0, 8.0),
+                (8.0, 21.0),
+                (3.0, 21.0),
+                (3.0, 16.0),
+                (16.0, 3.0),
+            ]);
             pen.line((14.0, 5.0), (19.0, 10.0));
         }
         Icon::Bell => {

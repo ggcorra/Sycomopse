@@ -22,14 +22,61 @@ jobs:
       - name: Compila l'app
         run: cargo build --release --manifest-path razer-controller-rs/Cargo.toml
 
-      - name: Prepara l'eseguibile
+      - name: Test su Windows
+        run: cargo test --release --manifest-path razer-controller-rs/Cargo.toml
+
+      - name: Trova Inno Setup
         shell: pwsh
         run: |
-          Copy-Item "razer-controller-rs/target/release/razer-viper-controller.exe" `
-                    "razer-controller-rs/dist/Razer-Viper-V3-Controller.exe" -Force
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe non trovato"
+          }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Crea l'installer e la versione portabile
+        shell: pwsh
+        run: |
+          & "$env:ISCC" "razer-controller-rs\installer\MouseControlCenter.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "razer-controller-rs\target\release\razer-viper-controller.exe" "razer-controller-rs\dist\Mouse-Control-Center.exe" -Force
+          Get-Item "razer-controller-rs\dist\Mouse-Control-Center-Setup.exe", "razer-controller-rs\dist\Mouse-Control-Center.exe" |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
+
+      - name: Salva gli artefatti
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            razer-controller-rs/dist/Mouse-Control-Center-Setup.exe
+            razer-controller-rs/dist/Mouse-Control-Center.exe
 
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          files: razer-controller-rs/dist/Razer-Viper-V3-Controller.exe
+          tag_name: v2.1.0
+          target_commitish: ${{ github.sha }}
+          name: Mouse Control Center 2.1.0
+          body: |
+            App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
+
+            ## Novità della 2.1.0
+            - Driver OpenMouse: supporto ai mouse registrati in `@openmouse/protocol`
+            - Foto del modello scaricata da `img.openmouse.app` e salvata in cache
+            - Valori di DPI, frequenze di polling e batteria letti dal mouse
+            - Installer Windows per utente corrente, senza permessi di amministratore
+
+            ## Download
+            - **Mouse-Control-Center-Setup.exe**: installer per Windows 10/11 a 64 bit. Installa l'app in `%LOCALAPPDATA%\Programs\MouseControlCenter`, crea il collegamento nel menu Start e include il disinstallatore.
+            - **Mouse-Control-Center.exe**: versione portabile, un solo file senza installazione.
+
+            ## Requisiti
+            Windows 10 o 11 a 64 bit. Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.
+          files: |
+            razer-controller-rs/dist/Mouse-Control-Center-Setup.exe
+            razer-controller-rs/dist/Mouse-Control-Center.exe

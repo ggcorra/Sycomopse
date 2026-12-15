@@ -17,9 +17,9 @@ use eframe::egui::{self, FontId, RichText, Ui};
 
 pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let theme = Theme::load(ui.ctx());
-    let (level, raw, charging, has_data) = match app.battery {
-        Some((level, raw, charging)) => (level, raw, charging, true),
-        None => (0, 0, false, false),
+    let (level, charging, has_data) = match app.battery {
+        Some((level, _raw, charging)) => (level, charging, true),
+        None => (0, false, false),
     };
     let low = has_data && level <= 20;
     let bar_color = if has_data { theme.accent } else { theme.text_muted };
@@ -72,8 +72,10 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
         ui.add_space(tokens::SPACE_3);
         bar(ui, &theme, level as f32 / 100.0, bar_color);
         ui.add_space(tokens::SPACE_1);
-        if has_data {
-            text::hint(ui, &format!("Valore hardware {raw} su 255."));
+        if !app.battery_state.trim().is_empty() {
+            text::hint(ui, &format!("Stato riportato dal mouse: {}.", app.battery_state.trim()));
+        } else if has_data {
+            text::hint(ui, "Livello letto dal driver OpenMouse.");
         } else {
             text::hint(ui, "In attesa di lettura dal dispositivo.");
         }
@@ -97,18 +99,31 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
             text::caption(ui, &app.device_product);
         });
         setting_row(ui, "Identificativi", None, |ui| {
-            text::hint(ui, "VID 0x1532 · PID 0x00B8");
+            if app.device_vid != 0 || app.device_pid != 0 {
+                text::hint(
+                    ui,
+                    &format!("VID {:04X} · PID {:04X}", app.device_vid, app.device_pid),
+                );
+            } else {
+                text::hint(ui, "—");
+            }
         });
-        setting_row(ui, "Protocollo", None, |ui| {
-            text::hint(ui, "Feature report Razer da 90 byte");
+        setting_row(ui, "Driver", None, |ui| {
+            let driver = match (app.device_brand.trim(), app.device_driver.trim()) {
+                ("", "") => "—".to_string(),
+                ("", driver) => driver.to_string(),
+                (brand, "") => brand.to_string(),
+                (brand, driver) => format!("{brand} · {driver}"),
+            };
+            text::hint(ui, &driver);
         });
         setting_row_last(ui, "Connessione", None, |ui| {
-            let text = if app.device_connected {
-                "Wireless 2.4 GHz"
+            let state = if app.device_connected {
+                "Connesso"
             } else {
                 "Non connesso"
             };
-            text::caption(ui, text);
+            text::caption(ui, state);
         });
     });
 

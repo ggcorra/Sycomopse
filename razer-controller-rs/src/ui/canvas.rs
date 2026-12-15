@@ -7,6 +7,7 @@
 
 use crate::ui::theme::{self, Theme};
 use crate::ui::tokens;
+use std::sync::Arc;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Rect, Sense, Stroke, StrokeKind,
     TextureHandle, TextureOptions, Ui, Vec2,
@@ -41,6 +42,16 @@ pub struct Annotation<'a> {
     pub value: &'a str,
 }
 
+/// Foto del modello scaricata da OpenMouse e decodificata in RGBA.
+pub struct MousePhoto {
+    pub filename: String,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Arc<Vec<u8>>,
+    /// Rettangolo del soggetto (x0, y0, x1, y1) inclusivo, in pixel.
+    pub crop: (usize, usize, usize, usize),
+}
+
 pub fn hovered_pin(ui: &Ui) -> Option<usize> {
     ui.ctx().data(|data| data.get_temp(Id::new(HOT_KEY)))
 }
@@ -51,36 +62,48 @@ pub fn set_hovered_pin(ui: &Ui, value: Option<usize>) {
 }
 
 
-/// Disegna l'immagine e gli hotspot. Ritorna l'indice del tasto cliccato.
+/// Disegna la foto del mouse (o la sagoma di riserva) e gli hotspot.
+/// Ritorna l'indice del tasto cliccato.
 pub fn mouse_canvas(
     ui: &mut Ui,
     theme: &Theme,
     area: Rect,
     annotation: Option<Annotation<'_>>,
+    photo: Option<&MousePhoto>,
 ) -> Option<usize> {
-    let (width, height) = image_size();
-    let max_h = area.height() * tokens::IMAGE_MAX_RATIO;
-    let max_w = area.width() * 0.55;
-    let scale = (max_h / height as f32)
-        .min(max_w / width as f32)
-        .min(1.0);
-    let image = Rect::from_center_size(
-        egui::pos2(
-            area.center().x,
-            area.top() + area.height() * tokens::IMAGE_CENTER_Y,
-        ),
-        Vec2::new(width as f32, height as f32) * scale,
-    );
-
     let painter = ui.painter().with_clip_rect(area);
-
-    let texture = mouse_texture(ui.ctx());
-    painter.image(
-        texture.id(),
-        image,
-        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
+    let image = if let Some(photo) = photo {
+        let (x0, y0, x1, y1) = photo.crop;
+        let x1 = x1.min(photo.width.saturating_sub(1));
+        let y1 = y1.min(photo.height.saturating_sub(1));
+        let crop_w = (x1.saturating_sub(x0) + 1).max(1) as f32;
+        let crop_h = (y1.saturating_sub(y0) + 1).max(1) as f32;
+        let rect = fit_rect(area, crop_w, crop_h, 2.5);
+        let uv = Rect::from_min_max(
+            egui::pos2(
+                x0 as f32 / photo.width.max(1) as f32,
+                y0 as f32 / photo.height.max(1) as f32,
+            ),
+            egui::pos2(
+                (x1 + 1).min(photo.width) as f32 / photo.width.max(1) as f32,
+                (y1 + 1).min(photo.height) as f32 / photo.height.max(1) as f32,
+            ),
+        );
+        let texture = photo_texture(ui.ctx(), photo);
+        painter.image(texture.id(), rect, uv, Color32::WHITE);
+        rect
+    } else {
+        let (width, height) = image_size();
+        let rect = fit_rect(area, width as f32, height as f32, 1.0);
+        let texture = mouse_texture(ui.ctx());
+        painter.image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        rect
+    };
 
     let current_hot = hovered_pin(ui);
     if let Some(annotation) = annotation {
@@ -227,6 +250,45 @@ fn draw_annotation(
         value_font,
         theme.text_secondary,
     );
+}
+
+/// Rettangolo dell'immagine centrato nella vetrina, con gli stessi margini
+/// della sagoma di riserva.
+fn fit_rect(area: Rect, width: f32, height: f32, max_scale: f32) -> Rect {
+    let max_h = area.height() * tokens::IMAGE_MAX_RATIO;
+    let max_w = area.width() * 0.55;
+    let scale = (max_h / height.max(1.0))
+        .min(max_w / width.max(1.0))
+        .min(max_scale);
+    Rect::from_center_size(
+        egui::pos2(
+            area.center().x,
+            area.top() + area.height() * tokens::IMAGE_CENTER_Y,
+        ),
+        Vec2::new(width, height) * scale,
+    )
+}
+
+fn photo_texture(ctx: &egui::Context, photo: &MousePhoto) -> TextureHandle {
+    let id = Id::new("device_photo_texture");
+    if let Some((name, texture)) = ctx.data(|data| data.get_temp::<(String, TextureHandle)>(id)) {
+        if name == photo.filename {
+            return texture;
+        }
+    }
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [photo.width, photo.height],
+        &photo.rgba,
+    );
+    let texture = ctx.load_texture(
+        format!("device_photo_{}", photo.filename),
+        image,
+        TextureOptions::LINEAR,
+    );
+    ctx.data_mut(|data| {
+        data.insert_temp(id, (photo.filename.clone(), texture.clone()));
+    });
+    texture
 }
 
 fn image_size() -> (usize, usize) {

@@ -1,7 +1,9 @@
 //! Stato dell'applicazione, worker hardware, eventi e layout principale.
 
-use crate::device::{new_device, Device};
+use crate::device::{Device, DeviceInfo};
 use crate::engine::{AutoClicker, MacroPlayer};
+use crate::openmouse::MouseRuntime;
+use crate::ui::canvas::MousePhoto;
 use crate::events::{AppEvent, AppSender};
 use crate::hook::{start_hook, HookHandle};
 use crate::input::function_key_vk;
@@ -37,13 +39,16 @@ pub enum DevEvent {
         connected: bool,
         message: String,
         product: String,
+        info: Option<DeviceInfo>,
     },
     Battery {
         level: u8,
         raw: u8,
         charging: bool,
+        state: String,
     },
     DpiApplied(i32),
+    DpiFailed(String),
     PollingApplied(i32),
     PollingFailed(String),
     Diagnostics(Vec<String>),
@@ -165,7 +170,21 @@ pub struct App {
     pub(crate) device_product: String,
     pub(crate) device_connecting: bool,
     pub(crate) device_scan: Vec<String>,
-    applied_on_connect: bool,
+    pub(crate) device_brand: String,
+    pub(crate) device_driver: String,
+    pub(crate) device_vid: u16,
+    pub(crate) device_pid: u16,
+    pub(crate) device_key: String,
+    pub(crate) battery_state: String,
+    pub(crate) dpi_min: i32,
+    pub(crate) dpi_max: i32,
+    pub(crate) dpi_step: i32,
+    pub(crate) polling_rates: Vec<i32>,
+    pub(crate) photo: Option<MousePhoto>,
+    photo_key: String,
+    photo_tx: Sender<(String, Option<MousePhoto>)>,
+    photo_rx: Receiver<(String, Option<MousePhoto>)>,
+    om_runtime: MouseRuntime,
 
     pub(crate) dpi: i32,
     pub(crate) dpi_slider: i32,
@@ -242,7 +261,10 @@ impl App {
 
         let (dev_tx, dev_cmd_rx) = channel::<DevCmd>();
         let (dev_event_tx, dev_rx) = channel::<DevEvent>();
-        std::thread::spawn(move || device_worker(dev_cmd_rx, dev_event_tx));
+        let om_runtime = MouseRuntime::start();
+        let worker_runtime = om_runtime.clone();
+        std::thread::spawn(move || device_worker(dev_cmd_rx, dev_event_tx, worker_runtime));
+        let (photo_tx, photo_rx) = channel::<(String, Option<MousePhoto>)>();
         let (tx, rx) = channel();
 
         let mappings = Arc::new(RwLock::new(Value::Object(remap.clone())));
@@ -257,7 +279,6 @@ impl App {
         let player = MacroPlayer::new(tx.clone());
         let autoclicker = AutoClicker::new(ac.clone());
         let _ = dev_tx.send(DevCmd::Connect);
-        let _ = dev_tx.send(DevCmd::Battery);
 
         App {
             settings,
@@ -268,10 +289,24 @@ impl App {
             dev_rx,
             device_connected: false,
             device_message: "In Ricerca Hardware...".into(),
-            device_product: "Razer Viper V3 HyperSpeed".into(),
+            device_product: "Mouse".into(),
             device_connecting: true,
             device_scan: Vec::new(),
-            applied_on_connect: false,
+            device_brand: String::new(),
+            device_driver: String::new(),
+            device_vid: 0,
+            device_pid: 0,
+            device_key: String::new(),
+            battery_state: String::new(),
+            dpi_min: 100,
+            dpi_max: 30000,
+            dpi_step: 50,
+            polling_rates: vec![1000, 500, 125],
+            photo: None,
+            photo_key: String::new(),
+            photo_tx,
+            photo_rx,
+            om_runtime,
 
             dpi,
             dpi_slider: dpi.clamp(100, 10000),
@@ -328,12 +363,18 @@ impl App {
     // WORKER HARDWARE
     // ---------------------------------------------------------------------
     fn drain_device_events(&mut self) {
+        while let Ok((key, photo)) = self.photo_rx.try_recv() {
+            if key == self.photo_key && self.device_connected {
+                self.photo = photo;
+            }
+        }
         while let Ok(event) = self.dev_rx.try_recv() {
             match event {
                 DevEvent::Status {
                     connected,
                     message,
                     product,
+                    info,
                 } => {
                     let was_connected = self.device_connected;
                     self.device_connected = connected;
@@ -344,42 +385,45 @@ impl App {
                     }
 
                     if connected {
-                        self.dpi_status = "Protocollo: Connesso a livello hardware".into();
-                        self.dpi_status_ok = true;
-                        if !was_connected {
-                            self.polling_status = "Lettura della frequenza dal mouse...".into();
-                            self.polling_status_ok = true;
+                        if let Some(info) = info {
+                            self.apply_device_info(&info);
+                            let key = info.key.clone();
+                            let name = info.name.clone();
+                            self.photo = None;
+                            self.photo_key = key.clone();
+                            let runtime = self.om_runtime.clone();
+                            let tx = self.photo_tx.clone();
+                            std::thread::spawn(move || {
+                                let photo = crate::openmouse::load_photo(&runtime, &key, &name);
+                                let _ = tx.send((key, photo));
+                            });
                         }
-                        if !self.applied_on_connect {
-                            self.applied_on_connect = true;
-                            let _ = self.dev_tx.send(DevCmd::SetDpi(self.dpi));
-                            let _ = self.dev_tx.send(DevCmd::SetPolling(self.polling));
+                        if !was_connected {
+                            self.toast = Some((
+                                format!("Mouse connesso: {}", self.device_product),
+                                Instant::now(),
+                            ));
                         }
                     } else {
                         self.device_dpi = None;
                         self.device_polling = None;
-                        // Alla prossima connessione i valori salvati tornano sul mouse.
-                        self.applied_on_connect = false;
                         let short = truncate_chars(&message, 70);
                         self.dpi_status = format!("Non connesso ({short})");
                         self.dpi_status_ok = false;
                         self.polling_status = format!("Non connesso ({short})");
                         self.polling_status_ok = false;
                     }
-
-                    if !was_connected && connected {
-                        self.toast = Some((
-                            "Mouse Razer connesso via HyperSpeed 2.4 GHz".into(),
-                            Instant::now(),
-                        ));
-                    }
                 }
                 DevEvent::Battery {
                     level,
                     raw,
                     charging,
+                    state,
                 } => {
                     self.battery = Some((level, raw, charging));
+                    if !state.is_empty() {
+                        self.battery_state = state;
+                    }
                     if charging {
                         self.low_battery_notified = false;
                     } else if self.notify_enabled
@@ -396,11 +440,17 @@ impl App {
                     }
                 }
                 DevEvent::DpiApplied(value) => {
+                    self.dpi = value;
+                    self.dpi_slider = value.min(10000);
                     self.device_dpi = Some(value);
                     if self.device_connected {
                         self.dpi_status = format!("DPI {value} applicato al mouse.");
                         self.dpi_status_ok = true;
                     }
+                }
+                DevEvent::DpiFailed(message) => {
+                    self.dpi_status = message;
+                    self.dpi_status_ok = false;
                 }
                 DevEvent::PollingApplied(rate) => {
                     self.device_polling = Some(rate);
@@ -419,6 +469,83 @@ impl App {
                     self.device_scan = lines;
                 }
             }
+        }
+    }
+
+    /// Copia nel modello UI i dati letti dal driver OpenMouse.
+    fn apply_device_info(&mut self, info: &DeviceInfo) {
+        self.device_product = info.name.clone();
+        self.device_brand = info.brand.clone();
+        self.device_driver = info.driver.clone();
+        self.device_vid = info.vendor_id;
+        self.device_pid = info.product_id;
+        self.device_key = info.key.clone();
+        self.dpi_min = info.dpi_min.max(1);
+        self.dpi_max = info.dpi_max.max(self.dpi_min);
+        self.dpi_step = info.dpi_step.max(1);
+        self.polling_rates = polling_rate_choices(&info.supported_polling_rates, info.polling_rate);
+        self.battery_state = info.battery_state.clone();
+        if let Some(level) = info.battery_percent {
+            self.battery = Some((level, level, info.charging));
+            if info.charging {
+                self.low_battery_notified = false;
+            }
+        } else {
+            self.battery = None;
+        }
+        self.pending_dpi = None;
+        if info.dpi > 0 {
+            self.dpi = info.dpi;
+            self.dpi_slider = info.dpi.min(10000);
+            self.device_dpi = Some(info.dpi);
+            self.dpi_status = format!("DPI {} letti dal mouse.", info.dpi);
+            self.dpi_status_ok = true;
+        } else {
+            self.device_dpi = None;
+            self.dpi_status = "DPI non disponibili: il mouse non li riporta.".into();
+            self.dpi_status_ok = false;
+        }
+        if info.polling_rate > 0 {
+            self.polling = info.polling_rate;
+            self.device_polling = Some(info.polling_rate);
+            self.polling_status = format!("Frequenza {} Hz letta dal mouse.", info.polling_rate);
+            self.polling_status_ok = true;
+        } else {
+            self.device_polling = None;
+            self.polling_status = "Frequenza non disponibile: il mouse non la riporta.".into();
+            self.polling_status_ok = false;
+        }
+    }
+
+    /// Nome breve per la barra laterale e la scheda dispositivo.
+    pub(crate) fn short_name(&self) -> String {
+        let name = self.device_product.trim();
+        if name.is_empty() || name.eq_ignore_ascii_case("mouse") {
+            return "Mouse".into();
+        }
+        let brand = self.device_brand.trim();
+        let mut rest = name;
+        if !brand.is_empty()
+            && name.len() > brand.len()
+            && name[..brand.len()].eq_ignore_ascii_case(brand)
+        {
+            rest = name[brand.len()..].trim_start_matches([' ', '-', '_']);
+        }
+        let mut out = String::new();
+        for word in rest.split_whitespace().take(3) {
+            let extra = word.chars().count() + usize::from(!out.is_empty());
+            if !out.is_empty() && out.chars().count() + extra > 18 {
+                break;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(word);
+        }
+        if out.is_empty() {
+            name.chars().take(18).collect()
+        } else {
+            out
         }
     }
 
@@ -473,7 +600,9 @@ impl App {
     // AZIONI
     // ---------------------------------------------------------------------
     pub(crate) fn request_dpi(&mut self, value: i32) {
-        let value = value.clamp(100, 30000);
+        let min = self.dpi_min.max(1);
+        let max = self.dpi_max.max(min);
+        let value = value.clamp(min, max);
         self.dpi = value;
         self.dpi_slider = value.min(10000);
         self.pending_dpi = Some((value, Instant::now()));
@@ -533,8 +662,11 @@ impl App {
 
         let profile = self.settings.profile(name);
         let (dpi, saved_polling, remap) = profile_values(&profile);
+        let min = self.dpi_min.max(1);
+        let max = self.dpi_max.max(min);
+        let dpi = dpi.clamp(min, max);
         self.dpi = dpi;
-        self.dpi_slider = dpi.clamp(100, 10000);
+        self.dpi_slider = dpi.min(10000);
         self.remap = remap;
         self.publish_mappings();
 
@@ -770,7 +902,7 @@ impl App {
         };
         let polling = self.device_polling.unwrap_or(self.polling);
         self.dpi = dpi;
-        self.dpi_slider = dpi.clamp(100, 10000);
+        self.dpi_slider = dpi.min(10000);
         self.polling = polling;
         self.pending_dpi = None;
         self.settings.update_active_profile("dpi", json!(dpi));
@@ -894,10 +1026,25 @@ impl eframe::App for App {
 }
 
 pub(crate) fn normalize_polling(rate: i32) -> i32 {
-    match rate {
-        125 | 500 | 1000 => rate,
-        _ => 1000,
+    if rate > 0 {
+        rate
+    } else {
+        1000
     }
+}
+
+/// Frequenze da mostrare: quelle del mouse, con l'attuale sempre presente.
+fn polling_rate_choices(supported: &[i32], current: i32) -> Vec<i32> {
+    let mut out: Vec<i32> = supported.iter().copied().filter(|rate| *rate > 0).collect();
+    if out.is_empty() {
+        out = vec![1000, 500, 125];
+    }
+    if current > 0 && !out.contains(&current) {
+        out.push(current);
+    }
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out.dedup();
+    out
 }
 
 pub(crate) fn truncate_chars(text: &str, max: usize) -> String {
@@ -954,9 +1101,19 @@ fn macro_contents(data: Option<&Value>) -> (Vec<Value>, i64) {
 }
 
 /// Thread che possiede il dispositivo HID e risponde ai comandi della GUI.
-fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>) {
-    let mut device: Device = new_device();
+fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRuntime) {
+    let mut device = Device::new(runtime);
     let mut last_connected = false;
+
+    let send_status = |device: &Device, tx: &Sender<DevEvent>, connected: bool, message: String| {
+        let _ = tx.send(DevEvent::Status {
+            connected,
+            message,
+            product: device.product_name.clone(),
+            info: if connected { device.info.clone() } else { None },
+        });
+        let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
+    };
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
@@ -967,101 +1124,79 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>) {
             DevCmd::Connect => match device.connect() {
                 Ok(()) => {
                     last_connected = true;
-                    let _ = tx.send(DevEvent::Status {
-                        connected: true,
-                        message: "Connesso Hardware (2.4 GHz HyperSpeed)".into(),
-                        product: device.product_name.clone(),
-                    });
-                    let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
-                    match device.get_polling_rate() {
-                        Ok(rate) => {
-                            let _ = tx.send(DevEvent::PollingApplied(rate as i32));
-                        }
-                        Err(e) => {
-                            let _ = tx.send(DevEvent::PollingFailed(format!(
-                                "Lettura non riuscita: {e}"
-                            )));
-                        }
-                    }
+                    let name = device.product_name.clone();
+                    send_status(&device, &tx, true, format!("Connesso: {name}"));
                 }
                 Err(e) => {
                     last_connected = false;
-                    let _ = tx.send(DevEvent::Status {
-                        connected: false,
-                        message: e.to_string(),
-                        product: device.product_name.clone(),
-                    });
-                    let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
+                    send_status(&device, &tx, false, e.to_string());
                 }
             },
-            DevCmd::SetDpi(value) => match device.set_dpi(value, value) {
-                Ok(()) => {
-                    let _ = tx.send(DevEvent::DpiApplied(value));
-                    last_connected = true;
+            DevCmd::SetDpi(value) => {
+                if !device.is_connected {
+                    let _ = tx.send(DevEvent::DpiFailed(
+                        "Mouse non connesso: DPI non inviati.".into(),
+                    ));
+                    continue;
                 }
-                Err(e) => {
-                    let _ = tx.send(DevEvent::Status {
-                        connected: device.is_connected,
-                        message: e.to_string(),
-                        product: device.product_name.clone(),
-                    });
-                    last_connected = device.is_connected;
-                }
-            },
-            DevCmd::SetPolling(rate) => match device.set_polling_rate(rate as u32) {
-                Ok(()) => {
-                    let _ = tx.send(DevEvent::PollingApplied(rate));
-                    last_connected = true;
-                }
-                Err(e) => {
-                    let message = e.to_string();
-                    if !device.is_connected {
-                        let _ = tx.send(DevEvent::Status {
-                            connected: false,
-                            message: message.clone(),
-                            product: device.product_name.clone(),
-                        });
-                        let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
+                match device.set_dpi(value, value) {
+                    Ok(applied) => {
+                        let _ = tx.send(DevEvent::DpiApplied(applied));
                     }
-                    let _ = tx.send(DevEvent::PollingFailed(message));
-                    last_connected = device.is_connected;
+                    Err(e) => {
+                        let _ = tx.send(DevEvent::DpiFailed(format!(
+                            "Invio DPI non riuscito: {e}"
+                        )));
+                    }
                 }
-            },
+            }
+            DevCmd::SetPolling(rate) => {
+                if !device.is_connected || rate <= 0 {
+                    let _ = tx.send(DevEvent::PollingFailed(
+                        "Mouse non connesso: frequenza non inviata.".into(),
+                    ));
+                    continue;
+                }
+                match device.set_polling_rate(rate as u32) {
+                    Ok(applied) => {
+                        let _ = tx.send(DevEvent::PollingApplied(applied));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(DevEvent::PollingFailed(format!(
+                            "Invio frequenza non riuscito: {e}"
+                        )));
+                    }
+                }
+            }
             DevCmd::ReadPolling => {
                 if !device.is_connected {
                     match device.connect() {
                         Ok(()) => {
                             last_connected = true;
-                            let _ = tx.send(DevEvent::Status {
-                                connected: true,
-                                message: "Connesso Hardware (2.4 GHz HyperSpeed)".into(),
-                                product: device.product_name.clone(),
-                            });
-                            let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
+                            let name = device.product_name.clone();
+                            send_status(&device, &tx, true, format!("Connesso: {name}"));
                         }
                         Err(e) => {
                             last_connected = false;
                             let message = e.to_string();
-                            let _ = tx.send(DevEvent::Status {
-                                connected: false,
-                                message: message.clone(),
-                                product: device.product_name.clone(),
-                            });
+                            send_status(&device, &tx, false, message.clone());
                             let _ = tx.send(DevEvent::PollingFailed(format!(
                                 "Lettura non riuscita: {message}"
                             )));
-                            let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
                         }
                     }
                 }
                 if device.is_connected {
-                    match device.get_polling_rate() {
-                        Ok(rate) => {
-                            last_connected = true;
-                            let _ = tx.send(DevEvent::PollingApplied(rate as i32));
+                    match device.refresh_status() {
+                        Ok(info) if info.polling_rate > 0 => {
+                            let _ = tx.send(DevEvent::PollingApplied(info.polling_rate));
+                        }
+                        Ok(_) => {
+                            let _ = tx.send(DevEvent::PollingFailed(
+                                "Il mouse non riporta la frequenza di trasmissione.".into(),
+                            ));
                         }
                         Err(e) => {
-                            last_connected = device.is_connected;
                             let _ = tx.send(DevEvent::PollingFailed(format!(
                                 "Lettura non riuscita: {e}"
                             )));
@@ -1069,41 +1204,40 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>) {
                         }
                     }
                 }
-            },
+            }
             DevCmd::Battery => {
                 if !device.is_connected {
                     let _ = device.connect();
+                    if device.is_connected {
+                        last_connected = true;
+                        let name = device.product_name.clone();
+                        send_status(&device, &tx, true, format!("Connesso: {name}"));
+                    } else if last_connected {
+                        last_connected = false;
+                        send_status(&device, &tx, false, "Dispositivo non connesso".into());
+                    }
                 }
                 if device.is_connected {
-                    match device.get_battery_status() {
-                        Ok(status) => {
-                            last_connected = true;
-                            let _ = tx.send(DevEvent::Battery {
-                                level: status.level,
-                                raw: status.raw,
-                                charging: status.charging,
-                            });
-                            let _ = tx.send(DevEvent::Status {
-                                connected: true,
-                                message: "Connesso Hardware (2.4 GHz HyperSpeed)".into(),
-                                product: device.product_name.clone(),
-                            });
+                    match device.refresh_status() {
+                        Ok(info) => {
+                            if let Some(level) = info.battery_percent {
+                                let _ = tx.send(DevEvent::Battery {
+                                    level,
+                                    raw: level,
+                                    charging: info.charging,
+                                    state: info.battery_state.clone(),
+                                });
+                            }
                         }
                         Err(e) => {
                             let _ = tx.send(DevEvent::Status {
-                                connected: device.is_connected,
+                                connected: true,
                                 message: e.to_string(),
                                 product: device.product_name.clone(),
+                                info: None,
                             });
                         }
                     }
-                } else if last_connected {
-                    last_connected = false;
-                    let _ = tx.send(DevEvent::Status {
-                        connected: false,
-                        message: "Dispositivo non connesso".into(),
-                        product: device.product_name.clone(),
-                    });
                 }
             }
         }
@@ -1122,6 +1256,22 @@ mod tests {
         ));
         let settings = Settings::load(path.clone());
         let mut app = App::build_state(settings);
+        app.device_product = "Razer Viper V3 HyperSpeed".into();
+        app.device_brand = "Razer".into();
+        app.device_driver = "RazerHidClient".into();
+        app.device_vid = 0x1532;
+        app.device_pid = 0x00B8;
+        app.polling_rates = vec![8000, 4000, 2000, 1000, 500, 250, 125];
+        app.dpi_min = 100;
+        app.dpi_max = 8500;
+        app.dpi_step = 100;
+        app.photo = Some(MousePhoto {
+            filename: "test.png".into(),
+            width: 2,
+            height: 2,
+            rgba: Arc::new(vec![255; 2 * 2 * 4]),
+            crop: (0, 0, 1, 1),
+        });
 
         let ctx = egui::Context::default();
         // I font devono essere registrati prima del primo frame.

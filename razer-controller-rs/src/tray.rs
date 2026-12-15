@@ -35,8 +35,8 @@ mod imp {
     const CMD_OPEN: usize = 1;
     const CMD_QUIT: usize = 2;
     const CLASS: PCWSTR = w!("RazerViperTrayWindow");
-    const TITLE: PCWSTR = w!("Razer Viper V3 Control Center");
-    const TIP: &str = "Razer Viper V3 HyperSpeed Control Center";
+    const TITLE: PCWSTR = w!("Mouse Control Center");
+    const TIP: &str = "Mouse Control Center";
 
     static STATE: OnceLock<(AppSender, egui::Context)> = OnceLock::new();
     static MY_HWND: AtomicIsize = AtomicIsize::new(0);

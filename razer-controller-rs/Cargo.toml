@@ -1,8 +1,9 @@
 [package]
 name = "razer-viper-controller"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
-description = "Razer Viper V3 HyperSpeed Control Center (Rust)"
+description = "Mouse Control Center: OpenMouse drivers for mice (Rust)"
+license = "AGPL-3.0-or-later"
 
 [dependencies]
 eframe = { version = "0.31", default-features = false, features = [
@@ -11,10 +12,17 @@ eframe = { version = "0.31", default-features = false, features = [
     "wayland",
     "x11",
 ] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+futures = "0.3"
+futures-timer = "3"
+rquickjs = { version = "0.14", features = ["futures"] }
+# NDEBUG in QuickJS: molto più veloce in debug/test.
+rquickjs-sys = { version = "0.14", features = ["disable-assertions"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
 
 [target.'cfg(windows)'.dependencies]
-hidapi = "2"
+openmouse-hid = { path = "vendor/openmouse-hid" }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
@@ -28,3 +36,8 @@ windows = { version = "0.61", features = [
 [profile.release]
 opt-level = 3
 lto = true
+
+# QuickJS compilato in C: senza ottimizzazione l'avvio del bundle in debug
+# richiede minuti.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

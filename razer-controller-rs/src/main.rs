@@ -6,6 +6,7 @@ mod engine;
 mod events;
 mod hook;
 mod input;
+mod openmouse;
 mod protocol;
 mod recorder;
 mod settings;
@@ -31,7 +32,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Razer Viper V3 HyperSpeed Control Center",
+        "Mouse Control Center",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))),
     )
@@ -44,7 +45,7 @@ fn set_app_identity() {
         use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 
-        let app_id: Vec<u16> = "Razer.ViperV3.Controller\0".encode_utf16().collect();
+        let app_id: Vec<u16> = "Mouse.ControlCenter\0".encode_utf16().collect();
         let _ = SetCurrentProcessExplicitAppUserModelID(PCWSTR(app_id.as_ptr()));
     }
 }
