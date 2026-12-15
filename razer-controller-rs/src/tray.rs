@@ -236,8 +236,7 @@ mod imp {
                 let _ = SetForegroundWindow(hwnd);
             }
         }
-        if let Some((tx, ctx)) = STATE.get() {
-            let _ = tx.send(AppEvent::TrayOpen);
+        if let Some((_, ctx)) = STATE.get() {
             ctx.request_repaint();
         }
     }

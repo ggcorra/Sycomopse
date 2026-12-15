@@ -78,9 +78,15 @@ mod imp {
             tx,
         });
 
-        state.events.lock().unwrap().clear();
-        *state.last.lock().unwrap() = Instant::now();
-        *state.last_move.lock().unwrap() = Instant::now();
+        if let Ok(mut events) = state.events.lock() {
+            events.clear();
+        }
+        if let Ok(mut last) = state.last.lock() {
+            *last = Instant::now();
+        }
+        if let Ok(mut last_move) = state.last_move.lock() {
+            *last_move = Instant::now();
+        }
         state.record_moves.store(record_moves, Ordering::SeqCst);
         state.recording.store(true, Ordering::SeqCst);
 
@@ -135,12 +141,12 @@ mod imp {
 
     fn record_action(state: &State, mut action: Value) {
         let now = Instant::now();
-        let delta = {
-            let mut last = state.last.lock().unwrap();
-            let delta = now.duration_since(*last).as_secs_f64();
-            *last = now;
-            delta
+        let Ok(mut last) = state.last.lock() else {
+            return;
         };
+        let delta = now.duration_since(*last).as_secs_f64();
+        *last = now;
+        drop(last);
         let delay = ((delta * 10000.0).round() / 10000.0).max(0.001);
         action["delay"] = json!(delay);
 

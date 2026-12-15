@@ -8,7 +8,6 @@ use std::fmt;
 
 #[derive(Debug, Clone)]
 pub enum DeviceError {
-    Unsupported(String),
     NotFound(String),
     AccessDenied(String),
     NotConnected,
@@ -19,7 +18,6 @@ pub enum DeviceError {
 impl fmt::Display for DeviceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DeviceError::Unsupported(m) => write!(f, "{m}"),
             DeviceError::NotFound(m) => write!(f, "{m}"),
             DeviceError::AccessDenied(m) => write!(f, "{m}"),
             DeviceError::NotConnected => write!(f, "Il dispositivo non è connesso."),
@@ -282,13 +280,6 @@ mod imp {
             })
         }
 
-        pub fn get_dpi(&mut self) -> Result<(u16, u16), DeviceError> {
-            let report = protocol::build_razer_report(CMD_CLASS_DPI, CMD_ID_GET_DPI, 1, &[0x00]);
-            let response = self.transaction(&report)?;
-            protocol::parse_dpi_response(&response)
-                .ok_or_else(|| DeviceError::Protocol("Impossibile leggere i valori DPI correnti.".into()))
-        }
-
         pub fn set_dpi(&mut self, dpi_x: i32, dpi_y: i32) -> Result<(), DeviceError> {
             let x = dpi_x.clamp(100, 30000) as u16;
             let y = dpi_y.clamp(100, 30000) as u16;
@@ -398,7 +389,7 @@ mod imp {
         pub fn connect(&mut self) -> Result<(), DeviceError> {
             self.is_connected = false;
             self.last_scan = vec!["Comunicazione HID disponibile solo su Windows.".into()];
-            Err(DeviceError::Unsupported(
+            Err(DeviceError::Protocol(
                 "Comunicazione HID disponibile solo su Windows.".into(),
             ))
         }
@@ -408,10 +399,6 @@ mod imp {
         }
 
         pub fn get_battery_status(&mut self) -> Result<BatteryStatus, DeviceError> {
-            Err(DeviceError::NotConnected)
-        }
-
-        pub fn get_dpi(&mut self) -> Result<(u16, u16), DeviceError> {
             Err(DeviceError::NotConnected)
         }
 

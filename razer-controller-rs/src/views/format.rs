@@ -51,6 +51,10 @@ pub fn format_config_text(cfg: &Value) -> String {
     }
 }
 
+fn number(step: &Value, key: &str) -> i64 {
+    step.get(key).and_then(Value::as_i64).unwrap_or(0)
+}
+
 pub fn step_type_text(step: &Value) -> String {
     step.get("type")
         .and_then(Value::as_str)
@@ -64,18 +68,11 @@ pub fn step_detail_text(step: &Value) -> String {
         "mouse_down" | "mouse_up" => format!(
             "Tasto: {} ({}, {})",
             step.get("button").and_then(Value::as_str).unwrap_or(""),
-            step.get("x").and_then(Value::as_i64).unwrap_or(0),
-            step.get("y").and_then(Value::as_i64).unwrap_or(0)
+            number(step, "x"),
+            number(step, "y")
         ),
-        "mouse_move" => format!(
-            "Posizione: ({}, {})",
-            step.get("x").and_then(Value::as_i64).unwrap_or(0),
-            step.get("y").and_then(Value::as_i64).unwrap_or(0)
-        ),
-        "mouse_wheel" => format!(
-            "Scroll: {}",
-            step.get("delta").and_then(Value::as_i64).unwrap_or(0)
-        ),
+        "mouse_move" => format!("Posizione: ({}, {})", number(step, "x"), number(step, "y")),
+        "mouse_wheel" => format!("Scroll: {}", number(step, "delta")),
         "key_down" | "key_up" => format!(
             "Tasto: {}",
             step.get("key")

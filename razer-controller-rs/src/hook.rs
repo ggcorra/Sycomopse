@@ -368,13 +368,14 @@ mod imp {
                     .unwrap_or(40)
                     .max(10);
 
-                let flag = {
-                    let mut rapid = state.rapid.lock().unwrap();
-                    rapid
-                        .entry(key.to_string())
-                        .or_insert_with(|| Arc::new(AtomicBool::new(false)))
-                        .clone()
+                let Ok(mut rapid) = state.rapid.lock() else {
+                    return false;
                 };
+                let flag = rapid
+                    .entry(key.to_string())
+                    .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+                    .clone();
+                drop(rapid);
 
                 if down {
                     if !flag.swap(true, Ordering::SeqCst) {

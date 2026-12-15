@@ -88,16 +88,6 @@ impl AutoClicker {
             let _ = thread.join();
         }
     }
-
-    pub fn toggle(&mut self) -> bool {
-        if self.is_running() {
-            self.stop();
-            false
-        } else {
-            self.start();
-            true
-        }
-    }
 }
 
 pub struct MacroPlayer {
@@ -115,10 +105,6 @@ impl MacroPlayer {
             tx,
             thread: None,
         }
-    }
-
-    pub fn is_playing(&self) -> bool {
-        self.playing.load(Ordering::SeqCst)
     }
 
     pub fn play(&mut self, steps: Vec<Value>, loop_count: i64) -> bool {
@@ -189,21 +175,14 @@ fn text(step: &Value, key: &str) -> String {
 fn execute_step(step: &Value) {
     let step_type = text(step, "type");
     match step_type.as_str() {
-        "mouse_down" => {
+        "mouse_down" | "mouse_up" => {
             let button = if step.get("button").is_some() {
                 text(step, "button")
             } else {
                 "left".into()
             };
-            input::send_mouse_click(&button, "down");
-        }
-        "mouse_up" => {
-            let button = if step.get("button").is_some() {
-                text(step, "button")
-            } else {
-                "left".into()
-            };
-            input::send_mouse_click(&button, "up");
+            let action = if step_type == "mouse_down" { "down" } else { "up" };
+            input::send_mouse_click(&button, action);
         }
         "mouse_wheel" => {
             let delta = step.get("delta").and_then(Value::as_i64).unwrap_or(120) as i32;

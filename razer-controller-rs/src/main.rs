@@ -21,8 +21,11 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1080.0, 720.0])
-            .with_min_inner_size([920.0, 620.0])
+            .with_inner_size([
+                ui::tokens::INITIAL_WINDOW_W,
+                ui::tokens::INITIAL_WINDOW_H,
+            ])
+            .with_min_inner_size([ui::tokens::MIN_WINDOW_W, ui::tokens::MIN_WINDOW_H])
             .with_icon(build_icon()),
         ..Default::default()
     };
@@ -57,7 +60,7 @@ fn set_pixel(buf: &mut [u8], width: usize, x: usize, y: usize, color: [u8; 4]) {
 pub(crate) fn build_icon() -> egui::IconData {
     let size = 64usize;
     let mut rgba = vec![0u8; size * size * 4];
-    let accent = [0x00u8, 0xFF, 0x66, 0xFF];
+    let accent = [0x00u8, 0xB8, 0xFC, 0xFF];
     let dark = [0x18u8, 0x18, 0x18, 0xFF];
 
     for y in 0..size {

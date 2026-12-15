@@ -1,21 +1,21 @@
-//! Controllo segmentato per enum hardware discrete (polling, LOD, profili).
+//! Controllo segmentato: segmenti uguali, thumb sul segmento attivo.
 
-use crate::ui::theme::{self, tokens, Theme};
+#![allow(dead_code)]
+
+use crate::ui::theme::{self, Theme};
+use crate::ui::tokens;
+use crate::ui::widgets::foundation::focus_ring;
 use eframe::egui::{
-    self, Align2, CornerRadius, CursorIcon, Key, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align2, CornerRadius, CursorIcon, Key, Sense, Stroke, Ui, Vec2,
 };
 
 pub struct SegmentedControl<'a, T> {
     id: &'a str,
     options: &'a [(T, &'a str)],
     selected: Option<T>,
-    enabled: bool,
 }
 
 pub struct SegmentedResponse<T> {
-    /// Risposta del contenitore: pronta per tooltip e menu contestuali.
-    #[allow(dead_code)]
-    pub response: Response,
     pub selected: Option<T>,
     pub changed: bool,
 }
@@ -26,15 +26,7 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             id,
             options,
             selected,
-            enabled: true,
         }
-    }
-
-    /// Stato disabilitato del design system: pronto per i controlli bloccati.
-    #[allow(dead_code)]
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
     }
 
     pub fn show(self, ui: &mut Ui, theme: &Theme) -> SegmentedResponse<T> {
@@ -42,45 +34,33 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
         let mut changed = false;
 
         if self.options.is_empty() {
-            let (_rect, response) = ui.allocate_exact_size(Vec2::ZERO, Sense::hover());
-            return SegmentedResponse {
-                response,
-                selected,
-                changed,
-            };
+            return SegmentedResponse { selected, changed };
         }
 
-        let width = ui.available_width();
-        let height = tokens::CONTROL_H;
-        let sense = if self.enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        };
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-        let response = ui.interact(rect, ui.make_persistent_id(self.id), sense);
-        let radius = CornerRadius::same(tokens::RADIUS_SM as u8);
+        let (rect, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), tokens::SEGMENT_H),
+            Sense::hover(),
+        );
+        let response = ui.interact(rect, ui.make_persistent_id(self.id), Sense::click());
+        let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
 
-        // Stato 6: disabilitato.
-        let frame_fill = theme.control;
-        ui.painter()
-            .rect(rect, radius, frame_fill, Stroke::NONE, StrokeKind::Inside);
+        ui.painter().rect_filled(rect, radius, theme.control);
         ui.painter().rect_stroke(
             rect,
             radius,
-            Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle),
-            StrokeKind::Inside,
+            Stroke::new(tokens::BORDER_W, theme.border_subtle),
+            egui::StrokeKind::Inside,
         );
 
         let count = self.options.len();
-        let segment_width = rect.width() / count as f32;
+        let inner = rect.shrink(tokens::SEGMENT_INSET);
+        let segment_width = inner.width() / count as f32;
         let hovered_index = response.hover_pos().map(|pointer| {
-            (((pointer.x - rect.left()) / segment_width).floor() as isize)
+            (((pointer.x - inner.left()) / segment_width).floor() as isize)
                 .clamp(0, count as isize - 1) as usize
         });
 
-        // Tastiera: frecce per cambiare segmento quando il controllo ha il fuoco.
-        if self.enabled && response.has_focus() {
+        if response.has_focus() {
             let delta = ui.input(|input| {
                 if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowDown) {
                     1
@@ -100,8 +80,7 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             }
         }
 
-        // Mouse: click sul segmento.
-        if self.enabled && response.clicked() {
+        if response.clicked() {
             if let Some(index) = hovered_index {
                 let value = self.options[index].0;
                 if selected != Some(value) {
@@ -111,76 +90,56 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             }
         }
 
+        let selected_index = selected
+            .and_then(|value| self.options.iter().position(|(item, _)| *item == value));
+        if let Some(index) = selected_index {
+            let thumb_id = ui.make_persistent_id((self.id, "thumb"));
+            let target = index as f32;
+            let animated = if theme::reduced_motion() {
+                target
+            } else {
+                ui.ctx().animate_value_with_time(
+                    thumb_id,
+                    target,
+                    tokens::motion::BASE,
+                )
+            }
+            .clamp(0.0, (count - 1) as f32);
+            let thumb = egui::Rect::from_min_size(
+                egui::pos2(inner.left() + segment_width * animated, inner.top()),
+                Vec2::new(segment_width, inner.height()),
+            );
+            ui.painter().rect_filled(thumb, radius, theme.accent);
+        }
+
         for (index, (value, label)) in self.options.iter().enumerate() {
-            let seg_rect = egui::Rect::from_min_size(
-                egui::pos2(rect.left() + segment_width * index as f32, rect.top()),
-                Vec2::new(segment_width, rect.height()),
+            let seg = egui::Rect::from_min_size(
+                egui::pos2(inner.left() + segment_width * index as f32, inner.top()),
+                Vec2::new(segment_width, inner.height()),
             );
             let is_selected = selected == Some(*value);
-            let is_hovered = self.enabled && hovered_index == Some(index) && !is_selected;
-
-            if is_selected {
-                let thumb = seg_rect.shrink(tokens::BORDER_WIDTH);
-                ui.painter()
-                    .rect(thumb, radius, theme.elevated, Stroke::NONE, StrokeKind::Inside);
-                ui.painter().rect_stroke(
-                    thumb,
-                    radius,
-                    Stroke::new(tokens::BORDER_WIDTH, theme.border_active),
-                    StrokeKind::Inside,
-                );
-                // Indicatore hardware: barra dell'accento sotto il segmento attivo.
-                ui.painter().rect_filled(
-                    egui::Rect::from_min_size(
-                        egui::pos2(thumb.left(), thumb.bottom() - tokens::RADIUS_SM),
-                        Vec2::new(thumb.width(), tokens::RADIUS_SM),
-                    ),
-                    CornerRadius::ZERO,
-                    theme.accent,
-                );
-            } else if is_hovered {
-                ui.painter().rect_filled(
-                    seg_rect.shrink(tokens::BORDER_WIDTH),
-                    radius,
-                    theme.control,
-                );
-            }
-
-            let text_color = if !self.enabled {
-                theme.text_muted
-            } else if is_selected {
+            let color = if is_selected {
+                theme.text_on_accent
+            } else if hovered_index == Some(index) {
                 theme.text_primary
             } else {
                 theme.text_secondary
             };
             ui.painter().text(
-                seg_rect.center(),
+                seg.center(),
                 Align2::CENTER_CENTER,
                 *label,
-                theme::font_numeric(tokens::SIZE_SMALL),
-                text_color,
+                egui::FontId::new(tokens::font::LABEL_SIZE, theme::family_medium()),
+                color,
             );
         }
 
-        // Stato 4: fuoco da tastiera.
-        if self.enabled && response.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                radius,
-                Stroke::new(tokens::FOCUS_WIDTH, theme.border_focus),
-                StrokeKind::Inside,
-            );
+        if response.has_focus() {
+            focus_ring(ui.painter(), rect, tokens::RADIUS_MD as u8, theme.accent);
         }
-        let response = if self.enabled {
-            response.on_hover_cursor(CursorIcon::PointingHand)
-        } else {
-            response
-        };
 
-        SegmentedResponse {
-            response,
-            selected,
-            changed,
-        }
+        response.on_hover_cursor(CursorIcon::PointingHand);
+
+        SegmentedResponse { selected, changed }
     }
 }

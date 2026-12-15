@@ -1,6 +1,7 @@
 //! Pagine della interfaccia (DPI, polling, rimappatura, macro, batteria).
 
 pub mod battery;
+pub mod common;
 pub mod dpi;
 pub mod format;
 pub mod macro_page;

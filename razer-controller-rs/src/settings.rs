@@ -1,5 +1,5 @@
 //! Gestione della configurazione e persistenza JSON.
-//! Mantiene lo stesso formato e gli stessi percorsi del progetto Python.
+//! Il formato resta compatibile con i file già salvati.
 
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -88,7 +88,7 @@ pub fn default_config_path() -> PathBuf {
         }
     }
     candidates.push(PathBuf::from("settings.json"));
-    // Permette di usare il settings.json del repository lancinado `cargo run`.
+    // Permette di usare il settings.json del repository lanciando `cargo run`.
     candidates.push(PathBuf::from("..").join("settings.json"));
 
     for candidate in candidates {
@@ -146,28 +146,13 @@ impl Settings {
         if let Some(dir) = self.path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let text = serde_json::to_string_pretty(&self.data).unwrap_or_else(|_| "{}".into());
+        let Ok(text) = serde_json::to_string_pretty(&self.data) else {
+            eprintln!("[Settings] Codifica non riuscita: nessuna scrittura.");
+            return;
+        };
         if let Err(e) = fs::write(&self.path, text) {
             eprintln!("[Settings] Errore salvataggio configurazione: {e}");
         }
-    }
-
-    /// Il tema è unico: il campo resta nei file salvati per compatibilità.
-    #[allow(dead_code)]
-    pub fn theme(&self) -> String {
-        self.data
-            .get("theme")
-            .and_then(Value::as_str)
-            .unwrap_or("dark")
-            .to_string()
-    }
-
-    /// Il tema chiaro non esiste piu': il setter resta per compatibilita' con
-    /// i file salvati e viene usato nelle prove.
-    #[allow(dead_code)]
-    pub fn set_theme(&mut self, theme: &str) {
-        self.data["theme"] = json!(theme);
-        self.save();
     }
 
     pub fn active_profile_name(&self) -> String {
@@ -176,14 +161,6 @@ impl Settings {
             .and_then(Value::as_str)
             .unwrap_or("Gaming")
             .to_string()
-    }
-
-    pub fn profiles(&self) -> Map<String, Value> {
-        self.data
-            .get("profiles")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default()
     }
 
     pub fn profile_names(&self) -> Vec<String> {
@@ -200,10 +177,6 @@ impl Settings {
             .and_then(|p| p.get(name))
             .cloned()
             .unwrap_or_else(|| defaults()["profiles"]["Gaming"].clone())
-    }
-
-    pub fn active_profile(&self) -> Value {
-        self.profile(&self.active_profile_name())
     }
 
     pub fn set_active_profile_name(&mut self, name: &str) {
@@ -278,10 +251,6 @@ impl Settings {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default()
-    }
-
-    pub fn macro_names(&self) -> Vec<String> {
-        self.macros().keys().cloned().collect()
     }
 
     pub fn save_macro(&mut self, name: &str, macro_data: Value) {

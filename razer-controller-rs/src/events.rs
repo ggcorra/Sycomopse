@@ -14,8 +14,6 @@ pub enum AppEvent {
     MacroFinished,
     /// Windows ha rifiutato gli eventi iniettati (finestra con privilegi più alti).
     InputBlocked,
-    /// L'icona nell'area di notifica ha riaperto la finestra.
-    TrayOpen,
     /// L'icona nell'area di notifica ha chiesto la chiusura totale.
     TrayQuit,
 }

@@ -1,24 +1,29 @@
-//! Widget custom del tema industriale.
+//! Widget e componenti dell'app.
 
-mod action_button;
-mod inspector_row;
-mod precision_slider;
-mod segmented;
-mod status_led;
-
-pub use action_button::{small_pill, ActionButton};
-pub use inspector_row::{caption, inspector_row, numeric_value, section_label};
-pub use precision_slider::PrecisionSlider;
-pub use segmented::SegmentedControl;
-pub use status_led::{connection_led, progress_track, status_led};
+pub mod badge;
+pub mod button;
+pub mod card;
+pub mod foundation;
+pub mod input;
+pub mod modal;
+pub mod segmented;
+pub mod select;
+pub mod setting_row;
+pub mod slider;
+pub mod states;
+pub mod text;
+pub mod toast;
+pub mod tooltip;
+pub mod toggle;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::icons::Icon;
     use crate::ui::theme::{self, Theme};
     use eframe::egui;
 
-    fn run_frame(ctx: &egui::Context) {
+    fn run_frame(ctx: &egui::Context) -> (i32, bool) {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
@@ -27,67 +32,51 @@ mod tests {
             ..Default::default()
         };
         let theme = Theme::resolved();
+        let mut value = 0;
+        let mut changed = true;
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                section_label(ui, "Sensore");
-                inspector_row(ui, "DPI", true, |ui| {
-                    ui.label(egui::RichText::new("1600 DPI").font(theme::font_numeric(12.5)));
-                });
-                inspector_row(ui, "Polling", false, |ui| {
-                    let _ = SegmentedControl::new(
+                card::card(ui, |ui| {
+                    ui.set_width(320.0);
+                    text::h2(ui, "Sensore");
+                    let mut enabled = true;
+                    let _ = toggle::toggle(ui, &mut enabled);
+                    setting_row::setting_row(ui, "DPI", Some("Da 100 a 30000"), |ui| {
+                        let _ = ui.add(button::Button::secondary("Modifica"));
+                    });
+                    let _ = segmented::SegmentedControl::new(
                         "test_polling",
                         &[(1000, "1000 Hz"), (500, "500 Hz"), (125, "125 Hz")],
                         Some(1000),
                     )
                     .show(ui, &theme);
+                    let slider = slider::Slider::new("test_dpi", 1600, 100, 30000)
+                        .step(50)
+                        .fine_step(10)
+                        .unit("DPI")
+                        .default_value(1600)
+                        .show(ui, &theme);
+                    value = slider.value;
+                    changed = slider.changed;
                 });
-
-                let slider = PrecisionSlider::new("test_dpi", 1600, 100, 30000)
-                    .step(50)
-                    .unit("DPI")
-                    .dirty(true)
-                    .default_value(1600)
-                    .show(ui, &theme);
-                assert_eq!(slider.value, 1600);
-                assert!(!slider.changed);
-
-                let syncing = PrecisionSlider::new("test_sync", 1000, 125, 1000)
-                    .unit("Hz")
-                    .syncing(true)
-                    .show(ui, &theme);
-                assert_eq!(syncing.value, 1000);
-
-                let disabled = PrecisionSlider::new("test_off", 500, 125, 1000)
-                    .unit("Hz")
-                    .enabled(false)
-                    .show(ui, &theme);
-                assert!(!disabled.changed);
-
-                ui.horizontal(|ui| {
-                    let _ = ui.add(ActionButton::primary("Applica"));
-                    let _ = ui.add(ActionButton::secondary("Ripristina").dirty(true));
-                    let _ = ui.add(ActionButton::ghost("Annulla"));
-                    let _ = ui.add(ActionButton::secondary("Bloccato").enabled(false));
-                    let _ = status_led(ui, theme.synced);
-                    let _ = connection_led(ui, &theme, true, false);
-                    let _ = small_pill(ui, &theme, "WRITING", theme.dirty);
-                });
-
-                progress_track(ui, &theme, 0.62, theme.synced);
-                numeric_value(ui, "84", "%", 12.5);
+                let _ = ui.add(button::Button::primary("Salva").icon(Icon::Check));
+                let _ = badge::badge(ui, "ATTIVO", badge::Tone::Success);
+                let mut on = false;
+                let _ = toggle::toggle_enabled(ui, &mut on, false);
             });
         });
+        (value, changed)
     }
 
     #[test]
     fn widgets_render_in_every_state() {
         let ctx = egui::Context::default();
-        // I font devono essere registrati prima del primo frame: il tema li
-        // risolve all'avvio, non durante il disegno.
         theme::install_fonts(&ctx);
         theme::apply_industrial_theme(&ctx, &Theme::resolved());
         for _ in 0..2 {
-            run_frame(&ctx);
+            let (value, changed) = run_frame(&ctx);
+            assert_eq!(value, 1600);
+            assert!(!changed);
         }
     }
 }

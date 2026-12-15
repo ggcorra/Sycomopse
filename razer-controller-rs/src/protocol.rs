@@ -10,7 +10,6 @@ pub const CMD_CLASS_POWER: u8 = 0x07;
 
 pub const CMD_ID_GET_BATTERY: u8 = 0x80;
 pub const CMD_ID_GET_CHARGING: u8 = 0x84;
-pub const CMD_ID_GET_DPI: u8 = 0x85;
 pub const CMD_ID_SET_DPI: u8 = 0x05;
 pub const CMD_ID_GET_POLLING_RATE: u8 = 0x85;
 pub const CMD_ID_SET_POLLING_RATE: u8 = 0x05;
@@ -93,15 +92,6 @@ pub fn parse_charging_response(response: &[u8]) -> Option<bool> {
         return None;
     }
     Some(response[10] == 1)
-}
-
-pub fn parse_dpi_response(response: &[u8]) -> Option<(u16, u16)> {
-    if !status_ok(response) {
-        return None;
-    }
-    let x = ((response[10] as u16) << 8) | response[11] as u16;
-    let y = ((response[12] as u16) << 8) | response[13] as u16;
-    Some((x, y))
 }
 
 pub fn parse_polling_rate_response(response: &[u8]) -> Option<u32> {

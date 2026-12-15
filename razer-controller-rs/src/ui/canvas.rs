@@ -1,12 +1,15 @@
-//! Fase 3: disegno vettoriale del mouse con pin numerati.
+//! Vetrina del mouse: PNG trasparente, ombra morbida e hotspot percentuali.
 //!
-//! Il disegno non usa immagini: solo rettangoli, linee e testo del tema. I pin
-//! 01-05 corrispondono ai cinque tasti rimappabili e condividono lo stato di
-//! evidenziazione con l'elenco accanto (hover bidirezionale).
+//! Le coordinate degli hotspot sono percentuali rispetto al rettangolo
+//! dell'immagine. Modifica `HOTSPOT_CONFIG` per spostarli.
 
-use crate::ui::theme::{self, tokens, Theme};
+#![allow(dead_code)]
+
+use crate::ui::theme::{self, Theme};
+use crate::ui::tokens;
 use eframe::egui::{
-    self, Align2, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+    self, Align2, Color32, CornerRadius, FontId, Id, Rect, Sense, Stroke, StrokeKind,
+    TextureHandle, TextureOptions, Ui, Vec2,
 };
 
 /// Tasti rimappabili nell'ordine dei pin.
@@ -18,260 +21,231 @@ pub const BUTTONS: [(&str, &str); 5] = [
     ("button_x2", "Laterale 2"),
 ];
 
-const CANVAS_H: f32 = 320.0;
-/// Curve del guscio del mouse: non sono angoli di interfaccia.
-const SHELL_TOP_RADIUS: f32 = 46.0;
-const SHELL_BOTTOM_RADIUS: f32 = 22.0;
-const PIN_SIZE: f32 = 18.0;
+/// Percentuali (x, y) rispetto all'immagine. Indice = numero del tasto - 1.
+pub const HOTSPOT_CONFIG: [(f32, f32); 5] = [
+    (0.27, 0.18), // 01 sinistro
+    (0.73, 0.18), // 02 destro
+    (0.50, 0.12), // 03 rotellina
+    (0.08, 0.50), // 04 laterale 1
+    (0.08, 0.62), // 05 laterale 2
+];
 
+const IMAGE_BYTES: &[u8] = include_bytes!("../../assets/images/mouse_rgba.bin");
 const HOT_KEY: &str = "remap_hot_button";
+const TEXTURE_KEY: &str = "mouse_texture";
 
-/// Indice del tasto evidenziato, condiviso tra disegno ed elenco.
-pub fn hot(ui: &egui::Ui) -> Option<usize> {
-    ui.ctx().data(|data| data.get_temp(egui::Id::new(HOT_KEY)))
+#[derive(Clone, Copy)]
+pub struct Annotation<'a> {
+    pub hotspot: usize,
+    pub label: &'a str,
+    pub value: &'a str,
 }
 
-pub fn set_hot(ui: &egui::Ui, value: Option<usize>) {
+pub fn hovered_pin(ui: &Ui) -> Option<usize> {
+    ui.ctx().data(|data| data.get_temp(Id::new(HOT_KEY)))
+}
+
+pub fn set_hovered_pin(ui: &Ui, value: Option<usize>) {
     ui.ctx()
-        .data_mut(|data| data.insert_temp(egui::Id::new(HOT_KEY), value));
+        .data_mut(|data| data.insert_temp(Id::new(HOT_KEY), value));
 }
 
-pub struct CanvasResponse {
-    /// Tasto cliccato in questo frame.
-    pub clicked: Option<usize>,
-}
 
-pub fn mouse_canvas(ui: &mut egui::Ui, theme: &Theme) -> CanvasResponse {
-    let (rect, _response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), CANVAS_H), Sense::hover());
-    let painter = ui.painter_at(rect);
-
-    grid(&painter, rect, theme);
-
-    let body_h = rect.height() * 0.78;
-    let body_w = body_h * 0.52;
-    let body = Rect::from_center_size(rect.center(), Vec2::new(body_w, body_h));
-
-    // Guscio.
-    painter.rect(
-        body,
-        CornerRadius {
-            nw: SHELL_TOP_RADIUS as u8,
-            ne: SHELL_TOP_RADIUS as u8,
-            sw: SHELL_BOTTOM_RADIUS as u8,
-            se: SHELL_BOTTOM_RADIUS as u8,
-        },
-        theme.control,
-        Stroke::new(tokens::BORDER_WIDTH, theme.border_active),
-        StrokeKind::Inside,
+/// Disegna l'immagine e gli hotspot. Ritorna l'indice del tasto cliccato.
+pub fn mouse_canvas(
+    ui: &mut Ui,
+    theme: &Theme,
+    area: Rect,
+    annotation: Option<Annotation<'_>>,
+) -> Option<usize> {
+    let (width, height) = image_size();
+    let max_h = area.height() * tokens::IMAGE_MAX_RATIO;
+    let max_w = area.width() * 0.55;
+    let scale = (max_h / height as f32)
+        .min(max_w / width as f32)
+        .min(1.0);
+    let image = Rect::from_center_size(
+        egui::pos2(
+            area.center().x,
+            area.top() + area.height() * tokens::IMAGE_CENTER_Y,
+        ),
+        Vec2::new(width as f32, height as f32) * scale,
     );
 
-    let current_hot = hot(ui);
-    let top = body.top() + tokens::BORDER_WIDTH;
-    let button_h = body.height() * 0.36;
-    let gap = tokens::BORDER_WIDTH;
-    let left_button = Rect::from_min_max(
-        egui::pos2(body.left() + tokens::BORDER_WIDTH, top),
-        egui::pos2(body.center().x - gap * 0.5, top + button_h),
-    );
-    let right_button = Rect::from_min_max(
-        egui::pos2(body.center().x + gap * 0.5, top),
-        egui::pos2(body.right() - tokens::BORDER_WIDTH, top + button_h),
+    let painter = ui.painter().with_clip_rect(area);
+
+    let texture = mouse_texture(ui.ctx());
+    painter.image(
+        texture.id(),
+        image,
+        Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
     );
 
-    paint_button(&painter, left_button, theme, current_hot == Some(0), true);
-    paint_button(&painter, right_button, theme, current_hot == Some(1), false);
-
-    // Rotellina.
-    let wheel = Rect::from_center_size(
-        egui::pos2(body.center().x, top + button_h * 0.48),
-        Vec2::new(12.0, 34.0),
-    );
-    let wheel_stroke = if current_hot == Some(2) {
-        Stroke::new(tokens::BORDER_WIDTH, theme.accent)
-    } else {
-        Stroke::new(tokens::BORDER_WIDTH, theme.border_active)
-    };
-    painter.rect(
-        wheel,
-        CornerRadius::same(tokens::RADIUS_MD as u8),
-        theme.panel,
-        wheel_stroke,
-        StrokeKind::Inside,
-    );
-    for step in 1..4 {
-        let y = wheel.top() + wheel.height() * step as f32 / 4.0;
-        painter.line_segment(
-            [egui::pos2(wheel.left() + 2.0, y), egui::pos2(wheel.right() - 2.0, y)],
-            Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle),
-        );
+    let current_hot = hovered_pin(ui);
+    if let Some(annotation) = annotation {
+        if let Some(&(x, y)) = HOTSPOT_CONFIG.get(annotation.hotspot) {
+            draw_annotation(
+                &painter,
+                theme,
+                area,
+                image.lerp_inside(Vec2::new(x, y)),
+                annotation,
+                current_hot == Some(annotation.hotspot),
+            );
+        }
     }
-
-    // Tasto DPI dietro la rotellina: non è rimappabile, nessun pin.
-    let dpi_button = Rect::from_center_size(
-        egui::pos2(body.center().x, top + button_h + 10.0),
-        Vec2::new(18.0, 10.0),
-    );
-    painter.rect(
-        dpi_button,
-        CornerRadius::same(tokens::RADIUS_SM as u8),
-        theme.elevated,
-        Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        egui::pos2(dpi_button.center().x, dpi_button.bottom() + 8.0),
-        Align2::CENTER_CENTER,
-        "DPI",
-        FontId::new(tokens::SIZE_SMALL * 0.9, theme::family_medium()),
-        theme.text_muted,
-    );
-
-    // Pulsanti laterali sinistri.
-    let side_1 = Rect::from_min_size(
-        egui::pos2(body.left() + tokens::BORDER_WIDTH, body.top() + body.height() * 0.50),
-        Vec2::new(6.0, 22.0),
-    );
-    let side_2 = Rect::from_min_size(
-        egui::pos2(body.left() + tokens::BORDER_WIDTH, body.top() + body.height() * 0.65),
-        Vec2::new(6.0, 22.0),
-    );
-    for (rect, is_hot) in [(side_1, current_hot == Some(3)), (side_2, current_hot == Some(4))] {
-        painter.rect(
-            rect,
-            CornerRadius::same(tokens::RADIUS_SM as u8),
-            if is_hot { theme.elevated } else { theme.panel },
-            Stroke::new(
-                tokens::BORDER_WIDTH,
-                if is_hot { theme.accent } else { theme.border_subtle },
-            ),
-            StrokeKind::Inside,
-        );
-    }
-
-    // Cucitura centrale.
-    painter.line_segment(
-        [
-            egui::pos2(body.center().x, top + button_h),
-            egui::pos2(body.center().x, body.bottom() - SHELL_BOTTOM_RADIUS),
-        ],
-        Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle),
-    );
-
-    let side_x = body.left() - 44.0;
-    let pins: [(usize, Pos2, Pos2); 5] = [
-        (
-            0,
-            egui::pos2(left_button.center().x, left_button.bottom() - 14.0),
-            egui::pos2(side_x, body.top() + 26.0),
-        ),
-        (
-            1,
-            egui::pos2(right_button.center().x, right_button.bottom() - 14.0),
-            egui::pos2(body.right() + 44.0, body.top() + 26.0),
-        ),
-        (
-            2,
-            egui::pos2(wheel.center().x, wheel.top()),
-            egui::pos2(body.center().x, body.top() - 24.0),
-        ),
-        (
-            3,
-            egui::pos2(side_1.right(), side_1.center().y),
-            egui::pos2(side_x, side_1.center().y),
-        ),
-        (
-            4,
-            egui::pos2(side_2.right(), side_2.center().y),
-            egui::pos2(side_x, side_2.center().y),
-        ),
-    ];
 
     let mut clicked = None;
-    for (index, from, center) in pins {
-        let is_hot = current_hot == Some(index);
-        painter.line_segment(
-            [from, center],
-            Stroke::new(
-                tokens::BORDER_WIDTH,
-                if is_hot { theme.accent } else { theme.border_subtle },
-            ),
-        );
-        let pin = Rect::from_center_size(center, Vec2::splat(PIN_SIZE));
-        painter.rect(
-            pin,
-            CornerRadius::same(tokens::RADIUS_SM as u8),
-            if is_hot { theme.accent } else { theme.panel },
-            Stroke::new(
-                tokens::BORDER_WIDTH,
-                if is_hot { theme.accent } else { theme.border_active },
-            ),
-            StrokeKind::Inside,
-        );
-        painter.text(
-            pin.center(),
-            Align2::CENTER_CENTER,
-            format!("{:02}", index + 1),
-            FontId::new(tokens::SIZE_SMALL, theme::family_mono_medium()),
-            if is_hot { theme.canvas } else { theme.text_secondary },
-        );
-
+    let mut any_hovered = false;
+    for (index, &(x, y)) in HOTSPOT_CONFIG.iter().enumerate() {
+        let center = image.lerp_inside(Vec2::new(x, y));
         let hit = ui.interact(
-            pin.expand(4.0),
-            ui.id().with(("remap_pin", index)),
+            Rect::from_center_size(center, Vec2::splat(tokens::HOTSPOT_SIZE + tokens::SPACE_2)),
+            ui.id().with(("hotspot", index)),
             Sense::click(),
         );
+        let hot = current_hot == Some(index) || hit.hovered();
+        paint_hotspot(&painter, theme, center, index, hot);
         if hit.hovered() {
-            set_hot(ui, Some(index));
+            any_hovered = true;
+            set_hovered_pin(ui, Some(index));
         }
         if hit.clicked() {
             clicked = Some(index);
         }
+        let _ = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
 
-    CanvasResponse { clicked }
+    if !any_hovered {
+        if let Some(pointer) = ui.ctx().pointer_hover_pos() {
+            if area.contains(pointer) {
+                set_hovered_pin(ui, None);
+            }
+        }
+    }
+
+    clicked
 }
 
-fn paint_button(painter: &egui::Painter, rect: Rect, theme: &Theme, is_hot: bool, is_left: bool) {
-    let radius = CornerRadius {
-        nw: if is_left { SHELL_TOP_RADIUS as u8 } else { 6 },
-        ne: if is_left { 6 } else { SHELL_TOP_RADIUS as u8 },
-        sw: 3,
-        se: 3,
-    };
-    let fill = if is_hot { theme.elevated } else { theme.panel };
-    let stroke = if is_hot {
-        theme.accent
-    } else {
-        theme.border_subtle
-    };
+fn paint_hotspot(
+    painter: &egui::Painter,
+    theme: &Theme,
+    center: egui::Pos2,
+    index: usize,
+    hot: bool,
+) {
+    let rect = Rect::from_center_size(center, Vec2::splat(tokens::HOTSPOT_SIZE));
+    let fill = if hot { theme.accent } else { theme.canvas };
+    let border = theme.accent;
     painter.rect(
         rect,
-        radius,
+        CornerRadius::same(tokens::RADIUS_SM as u8),
         fill,
-        Stroke::new(tokens::BORDER_WIDTH, stroke),
+        Stroke::new(tokens::BORDER_W, border),
         StrokeKind::Inside,
+    );
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        format!("{:02}", index + 1),
+        FontId::new(tokens::font::OVERLINE_SIZE, theme::family_semibold()),
+        if hot {
+            theme.text_on_accent
+        } else {
+            theme.text_primary
+        },
     );
 }
 
-fn grid(painter: &egui::Painter, rect: Rect, theme: &Theme) {
-    let step = 32.0;
-    let stroke = Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle);
-    let mut x = rect.left() + step;
-    while x < rect.right() {
-        painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], stroke);
-        x += step;
+fn draw_annotation(
+    painter: &egui::Painter,
+    theme: &Theme,
+    area: Rect,
+    pin: egui::Pos2,
+    annotation: Annotation<'_>,
+    hot: bool,
+) {
+    let label_font = FontId::new(tokens::font::CAPTION_SIZE, theme::family_medium());
+    let value_font = FontId::new(tokens::font::CAPTION_SIZE, theme::family_regular());
+    let label_w = painter
+        .layout_no_wrap(
+            annotation.label.to_owned(),
+            label_font.clone(),
+            theme.text_primary,
+        )
+        .size()
+        .x;
+    let value_w = painter
+        .layout_no_wrap(
+            annotation.value.to_owned(),
+            value_font.clone(),
+            theme.text_secondary,
+        )
+        .size()
+        .x;
+    let text_w = label_w.max(value_w);
+
+    let gap = tokens::HOTSPOT_SIZE * 0.5 + tokens::SPACE_3;
+    let mut left = matches!(HOTSPOT_CONFIG.get(annotation.hotspot), Some((x, _)) if *x < 0.5);
+    if !left && pin.x + gap + text_w > area.right() - tokens::SPACE_3 {
+        left = true;
     }
-    let mut y = rect.top() + step;
-    while y < rect.bottom() {
-        painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], stroke);
-        y += step;
+    if left && pin.x - gap - text_w < area.left() + tokens::SPACE_3 {
+        left = false;
     }
+
+    let anchor = egui::pos2(if left { pin.x - gap } else { pin.x + gap }, pin.y);
     painter.line_segment(
-        [
-            egui::pos2(rect.center().x, rect.top()),
-            egui::pos2(rect.center().x, rect.bottom()),
-        ],
-        Stroke::new(tokens::BORDER_WIDTH, theme.border_active),
+        [pin, anchor],
+        Stroke::new(
+            tokens::BORDER_W,
+            if hot {
+                theme.accent
+            } else {
+                theme.border_active
+            },
+        ),
     );
+
+    let align = if left {
+        Align2::RIGHT_CENTER
+    } else {
+        Align2::LEFT_CENTER
+    };
+    painter.text(
+        egui::pos2(anchor.x, pin.y - tokens::SPACE_2),
+        align,
+        annotation.label,
+        label_font,
+        theme.text_primary,
+    );
+    painter.text(
+        egui::pos2(anchor.x, pin.y + tokens::SPACE_2),
+        align,
+        annotation.value,
+        value_font,
+        theme.text_secondary,
+    );
+}
+
+fn image_size() -> (usize, usize) {
+    let width = u32::from_le_bytes(IMAGE_BYTES[0..4].try_into().unwrap_or([0; 4]));
+    let height = u32::from_le_bytes(IMAGE_BYTES[4..8].try_into().unwrap_or([0; 4]));
+    (width as usize, height as usize)
+}
+
+fn mouse_texture(ctx: &egui::Context) -> TextureHandle {
+    let id = Id::new(TEXTURE_KEY);
+    if let Some(texture) = ctx.data(|data| data.get_temp::<TextureHandle>(id)) {
+        return texture;
+    }
+    let (width, height) = image_size();
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [width, height],
+        &IMAGE_BYTES[8..width * height * 4 + 8],
+    );
+    let texture = ctx.load_texture("mouse_png", image, TextureOptions::LINEAR);
+    ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+    texture
 }

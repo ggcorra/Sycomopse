@@ -1,127 +1,152 @@
-//! Pagina DPI e profili.
+//! Pagina Sensore: DPI, preset e profili.
 
 use crate::app::{App, Modal};
-use crate::ui::controls::{number_field, option_row};
-use crate::ui::theme::{self as ui_theme, tokens, Theme};
+use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{
-    caption, inspector_row, numeric_value, section_label, small_pill, ActionButton,
-    PrecisionSlider, SegmentedControl,
+    badge::{badge, Tone},
+    button::Button,
+    card::card,
+    input::number_input,
+    segmented::SegmentedControl,
+    setting_row::{setting_row, setting_row_last},
+    slider::Slider,
+    text,
 };
-use eframe::egui::{self, Align, Layout, RichText};
+use crate::views::common::{gap, section};
+use eframe::egui::{self, Align2, FontId, Sense, Ui, Vec2};
 
-const PRESETS: [i32; 6] = [400, 800, 1200, 1600, 3200, 6400];
+/// Unico intervallo DPI per input e slider.
+const DPI_MIN: i32 = 100;
+const DPI_MAX: i32 = 30000;
 
-impl App {
-    pub(crate) fn page_dpi(&mut self, ui: &mut egui::Ui) {
-        let theme = Theme::load(ui.ctx());
-        let profiles = self.profiles.clone();
-        let active = self.active_profile.clone();
-        let mut chosen: Option<String> = None;
-        let mut do_new = false;
-        let mut do_delete = false;
+const PRESETS: [(i32, &str); 6] = [
+    (400, "400"),
+    (800, "800"),
+    (1200, "1200"),
+    (1600, "1600"),
+    (3200, "3200"),
+    (6400, "6400"),
+];
 
-        section_label(ui, "Profilo");
-        ui.add_space(tokens::GAP_ROW * 0.5);
-        for name in &profiles {
-            if option_row(ui, &theme, name, *name == active).clicked() && *name != active {
-                chosen = Some(name.clone());
-            }
-        }
+pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
+    let theme = Theme::load(ui.ctx());
+    let mut dpi_value = app.dpi;
+    let mut new_profile = false;
+    let mut delete_profile = false;
+    let range_text = format!("Da {DPI_MIN} a {DPI_MAX}");
 
-        ui.add_space(tokens::GAP_ROW);
-        ui.horizontal(|ui| {
-            if ui.add(ActionButton::secondary("Nuovo profilo")).clicked() {
-                do_new = true;
-            }
-            if ui
-                .add(ActionButton::ghost("Elimina profilo").enabled(profiles.len() > 1))
-                .clicked()
-            {
-                do_delete = true;
+    section(ui, "Sensibilità");
+    card(ui, |ui| {
+        let font = FontId::new(tokens::font::DISPLAY_SIZE, theme::family_semibold());
+        let (row, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), tokens::SPACE_8),
+            Sense::hover(),
+        );
+        let value_text = dpi_value.to_string();
+        let value_width = ui
+            .painter()
+            .layout_no_wrap(value_text.clone(), font.clone(), theme.text_primary)
+            .size()
+            .x;
+        let baseline = row.bottom() - tokens::SPACE_1;
+        ui.painter().text(
+            egui::pos2(row.left(), baseline),
+            Align2::LEFT_BOTTOM,
+            value_text,
+            font,
+            theme.text_primary,
+        );
+        ui.painter().text(
+            egui::pos2(row.left() + value_width + tokens::SPACE_1, baseline),
+            Align2::LEFT_BOTTOM,
+            "DPI",
+            FontId::new(
+                tokens::font::CAPTION_SIZE,
+                theme::family_regular(),
+            ),
+            theme.text_muted,
+        );
+
+        ui.add_space(tokens::SPACE_3);
+        let mut exact = dpi_value as i64;
+        setting_row(ui, "Valore esatto", Some(&range_text), |ui| {
+            if number_input(
+                ui,
+                &mut exact,
+                DPI_MIN as i64..=DPI_MAX as i64,
+                "DPI",
+                tokens::FIELD_W_DPI,
+            ) {
+                dpi_value = exact as i32;
             }
         });
 
-        ui.add_space(tokens::GAP_ROW * 2.0);
-        section_label(ui, "Sensibilità");
-        ui.add_space(tokens::GAP_ROW);
-
-        let mut dpi_value = self.dpi;
-        ui.horizontal(|ui| {
-            numeric_value(ui, &dpi_value.to_string(), "DPI", 34.0);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let mut exact = dpi_value as i64;
-                if number_field(ui, &mut exact, 100..=30000, "DPI", 62.0) {
-                    dpi_value = exact as i32;
-                }
-                caption(ui, "Valore esatto");
-            });
-        });
-
-        ui.add_space(tokens::GAP_ROW);
-        let slider = PrecisionSlider::new("dpi_slider", self.dpi_slider, 100, 10000)
-            .step(50)
-            .fine_step(10)
-            .unit("DPI")
-            .dirty(self.is_dirty())
-            .syncing(self.pending_dpi.is_some())
-            .enabled(self.pending_dpi.is_none())
-            .default_value(self.dpi.clamp(100, 10000))
-            .show(ui, &theme);
+        let slider = Slider::new(
+            "dpi_slider",
+            dpi_value.clamp(DPI_MIN, DPI_MAX),
+            DPI_MIN,
+            DPI_MAX,
+        )
+        .step(50)
+        .fine_step(10)
+        .unit("DPI")
+        .default_value(app.dpi.clamp(DPI_MIN, DPI_MAX))
+        .enabled(app.pending_dpi.is_none())
+        .show(ui, &theme);
         if slider.changed {
             dpi_value = slider.value;
         }
 
-        ui.add_space(tokens::GAP_ROW);
-        let preset_index = PRESETS.iter().position(|preset| *preset == dpi_value);
-        let options: [(i32, &str); 6] = [
-            (400, "400"),
-            (800, "800"),
-            (1200, "1200"),
-            (1600, "1600"),
-            (3200, "3200"),
-            (6400, "6400"),
-        ];
-        let selected = preset_index.map(|index| PRESETS[index]);
-        let segmented = SegmentedControl::new("dpi_presets", &options, selected).show(ui, &theme);
+        ui.add_space(tokens::SPACE_2);
+        let selected = PRESETS
+            .iter()
+            .position(|(preset, _)| *preset == dpi_value)
+            .map(|index| PRESETS[index].0);
+        let segmented = SegmentedControl::new("dpi_presets", &PRESETS, selected).show(ui, &theme);
         if segmented.changed {
             if let Some(value) = segmented.selected {
                 dpi_value = value;
             }
         }
+    });
 
-        if dpi_value != self.dpi {
-            self.request_dpi(dpi_value);
-        }
-
-        ui.add_space(tokens::GAP_ROW * 2.0);
-        section_label(ui, "Stato");
-        ui.add_space(tokens::GAP_ROW);
-        let status = self.dpi_status.clone();
-        ui.label(
-            RichText::new(status)
-                .font(ui_theme::font_small())
-                .color(if self.dpi_status_ok {
-                    theme.text_secondary
-                } else {
-                    theme.error
-                }),
-        );
-
-        ui.add_space(tokens::GAP_ROW);
-        let hotkey = self.settings.hotkey("switch_profile", "F7");
-        inspector_row(ui, "Cambio profilo", false, |ui| {
-            small_pill(ui, &theme, &hotkey, theme.accent);
+    gap(ui);
+    section(ui, "Profilo");
+    card(ui, |ui| {
+        text::caption(ui, "Il profilo attivo si cambia dalla barra in alto.");
+        ui.add_space(tokens::SPACE_3);
+        ui.horizontal(|ui| {
+            if ui.add(Button::secondary("Nuovo profilo")).clicked() {
+                new_profile = true;
+            }
+            if ui
+                .add(Button::danger("Elimina profilo").enabled(app.profiles.len() > 1))
+                .clicked()
+            {
+                delete_profile = true;
+            }
         });
-        caption(ui, "Funziona anche in gioco e in background.");
+    });
 
-        if do_delete {
-            self.modal = Some(Modal::DeleteProfile(self.active_profile.clone()));
-        }
-        if do_new {
-            self.modal = Some(Modal::NewProfile(String::new()));
-        }
-        if let Some(name) = chosen {
-            self.apply_profile(&name);
-        }
+    gap(ui);
+    section(ui, "Sistema");
+    card(ui, |ui| {
+        setting_row(ui, "Protocollo", None, |ui| {
+            text::caption(ui, "Razer · 90 byte");
+        });
+        let hotkey = app.settings.hotkey("switch_profile", "F7");
+        setting_row_last(ui, "Scorciatoia cambio profilo", None, |ui| {
+            badge(ui, &hotkey, Tone::Accent);
+        });
+    });
+
+    if dpi_value != app.dpi {
+        app.request_dpi(dpi_value);
+    }
+    if new_profile {
+        app.modal = Some(Modal::NewProfile(String::new()));
+    }
+    if delete_profile {
+        app.modal = Some(Modal::DeleteProfile(app.active_profile.clone()));
     }
 }

@@ -218,7 +218,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         ui_theme::install_fonts(&cc.egui_ctx);
-        let mut app = Self::build(settings);
+        let mut app = Self::build_state(settings);
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
         app.tray_active = crate::tray::start(
             cc.egui_ctx.clone(),
@@ -228,22 +228,11 @@ impl App {
         app
     }
 
-    fn build(settings: Settings) -> Self {
+    fn build_state(settings: Settings) -> Self {
         let profiles = settings.profile_names();
         let active_profile = settings.active_profile_name();
         let profile = settings.profile(&active_profile);
-        let dpi = profile.get("dpi").and_then(Value::as_i64).unwrap_or(1600) as i32;
-        let polling = normalize_polling(
-            profile
-                .get("polling_rate")
-                .and_then(Value::as_i64)
-                .unwrap_or(1000) as i32,
-        );
-        let remap = profile
-            .get("remapping")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let (dpi, polling, remap) = profile_values(&profile);
 
         let ac = settings.autoclicker();
         let (notify_enabled, notify_threshold) = settings.notifications();
@@ -475,9 +464,6 @@ impl App {
                         Instant::now(),
                     ));
                 }
-                AppEvent::TrayOpen => {
-                    // La finestra e' gia' stata mostrata dal thread dell'icona.
-                }
                 AppEvent::TrayQuit => self.quit_now(),
             }
         }
@@ -505,28 +491,21 @@ impl App {
         if self.device_connected {
             let _ = self.dev_tx.send(DevCmd::SetDpi(value));
         }
-        if self.device_connected {
-            self.dpi_status = format!("DPI {value} applicato al mouse.");
-            self.dpi_status_ok = true;
-        } else {
-            self.dpi_status = format!("DPI {value} salvato (modalità software).");
-            self.dpi_status_ok = true;
-        }
+        self.dpi_status = dpi_status_text(value, self.device_connected);
+        self.dpi_status_ok = true;
     }
 
     pub(crate) fn change_polling(&mut self, rate: i32) {
         let rate = normalize_polling(rate);
         self.settings
             .update_active_profile("polling_rate", json!(rate));
+        self.polling_status = polling_status_text(rate, self.device_connected);
+        self.polling_status_ok = true;
         if self.device_connected {
             // Il valore mostrato cambia solo quando il mouse lo conferma.
-            self.polling_status = format!("Applicazione di {rate} Hz in corso...");
-            self.polling_status_ok = true;
             let _ = self.dev_tx.send(DevCmd::SetPolling(rate));
         } else {
             self.polling = rate;
-            self.polling_status = format!("Frequenza {rate} Hz salvata (mouse non connesso).");
-            self.polling_status_ok = true;
         }
     }
 
@@ -553,37 +532,20 @@ impl App {
         self.pending_dpi = None;
 
         let profile = self.settings.profile(name);
-        self.dpi = profile
-            .get("dpi")
-            .and_then(Value::as_i64)
-            .unwrap_or(1600) as i32;
-        self.dpi_slider = self.dpi.clamp(100, 10000);
-        let saved_polling = normalize_polling(
-            profile
-                .get("polling_rate")
-                .and_then(Value::as_i64)
-                .unwrap_or(1000) as i32,
-        );
-        self.remap = profile
-            .get("remapping")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
-
-        if let Ok(mut guard) = self.mappings.write() {
-            *guard = Value::Object(self.remap.clone());
-        }
+        let (dpi, saved_polling, remap) = profile_values(&profile);
+        self.dpi = dpi;
+        self.dpi_slider = dpi.clamp(100, 10000);
+        self.remap = remap;
+        self.publish_mappings();
 
         if self.device_connected {
-            let _ = self.dev_tx.send(DevCmd::SetDpi(self.dpi));
+            let _ = self.dev_tx.send(DevCmd::SetDpi(dpi));
             let _ = self.dev_tx.send(DevCmd::SetPolling(saved_polling));
-            self.dpi_status = format!("DPI {} applicato al mouse.", self.dpi);
-            self.polling_status = format!("Applicazione di {saved_polling} Hz in corso...");
         } else {
             self.polling = saved_polling;
-            self.dpi_status = format!("DPI {} salvato (modalità software).", self.dpi);
-            self.polling_status = format!("Frequenza {saved_polling} Hz salvata (mouse non connesso).");
         }
+        self.dpi_status = dpi_status_text(dpi, self.device_connected);
+        self.polling_status = polling_status_text(saved_polling, self.device_connected);
         self.dpi_status_ok = true;
         self.polling_status_ok = true;
     }
@@ -639,6 +601,11 @@ impl App {
         self.remap.insert(button_id.to_string(), config);
         self.settings
             .update_active_profile("remapping", Value::Object(self.remap.clone()));
+        self.publish_mappings();
+    }
+
+    /// Copia la rimappatura corrente nel blocco letto dal hook.
+    fn publish_mappings(&self) {
         if let Ok(mut guard) = self.mappings.write() {
             *guard = Value::Object(self.remap.clone());
         }
@@ -863,46 +830,35 @@ impl App {
         let Some((text, at)) = self.toast.clone() else {
             return;
         };
-        if at.elapsed() > Duration::from_secs(4) {
+        let age = at.elapsed().as_secs_f32();
+        if age > tokens::motion::TOAST_DURATION {
             self.toast = None;
             return;
         }
-        let theme = ui_theme::Theme::load(ctx);
-        egui::Area::new(egui::Id::new("app_toast"))
-            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -38.0])
-            .show(ctx, |ui| {
-                egui::Frame::NONE
-                    .fill(theme.panel)
-                    .stroke(egui::Stroke::new(tokens::BORDER_WIDTH, theme.border_subtle))
-                    .corner_radius(egui::CornerRadius::same(tokens::RADIUS_LG as u8))
-                    .inner_margin(egui::Margin::symmetric(
-                        tokens::PAD_PANEL as i8,
-                        tokens::GAP_ROW as i8,
-                    ))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            crate::ui::widgets::status_led(ui, theme.accent);
-                            ui.label(
-                                egui::RichText::new(text)
-                                    .font(ui_theme::font_label())
-                                    .color(theme.text_primary),
-                            );
-                        });
-                    });
-            });
+        crate::ui::widgets::toast::toast(
+            ctx,
+            &text,
+            crate::ui::widgets::toast::Tone::Info,
+            age,
+        );
     }
 }
 
 impl App {
     /// Chiusura totale: ferma i thread e termina il processo.
     fn quit_now(&mut self) -> ! {
+        self.shutdown_threads();
+        std::thread::sleep(Duration::from_millis(120));
+        crate::tray::exit_now()
+    }
+
+    /// Ferma tutti i thread prima della chiusura del processo.
+    fn shutdown_threads(&mut self) {
         self.autoclicker.stop();
         self.player.stop();
         self.recorder = None;
         self.hook.stop();
         let _ = self.dev_tx.send(DevCmd::Shutdown);
-        std::thread::sleep(Duration::from_millis(120));
-        crate::tray::exit_now()
     }
 }
 
@@ -933,11 +889,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.autoclicker.stop();
-        self.player.stop();
-        self.recorder = None;
-        self.hook.stop();
-        let _ = self.dev_tx.send(DevCmd::Shutdown);
+        self.shutdown_threads();
     }
 }
 
@@ -948,11 +900,43 @@ pub(crate) fn normalize_polling(rate: i32) -> i32 {
     }
 }
 
-fn truncate_chars(text: &str, max: usize) -> String {
+pub(crate) fn truncate_chars(text: &str, max: usize) -> String {
     if text.chars().count() > max {
         format!("{}...", text.chars().take(max).collect::<String>())
     } else {
         text.to_string()
+    }
+}
+
+fn profile_values(profile: &Value) -> (i32, i32, Map<String, Value>) {
+    let dpi = profile.get("dpi").and_then(Value::as_i64).unwrap_or(1600) as i32;
+    let polling = normalize_polling(
+        profile
+            .get("polling_rate")
+            .and_then(Value::as_i64)
+            .unwrap_or(1000) as i32,
+    );
+    let remap = profile
+        .get("remapping")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    (dpi, polling, remap)
+}
+
+fn dpi_status_text(value: i32, connected: bool) -> String {
+    if connected {
+        format!("DPI {value} applicato al mouse.")
+    } else {
+        format!("DPI {value} salvato (modalità software).")
+    }
+}
+
+fn polling_status_text(rate: i32, connected: bool) -> String {
+    if connected {
+        format!("Applicazione di {rate} Hz in corso...")
+    } else {
+        format!("Frequenza {rate} Hz salvata (mouse non connesso).")
     }
 }
 
@@ -1137,34 +1121,42 @@ mod tests {
             std::process::id()
         ));
         let settings = Settings::load(path.clone());
-        let mut app = App::build(settings);
+        let mut app = App::build_state(settings);
 
         let ctx = egui::Context::default();
         // I font devono essere registrati prima del primo frame.
         ui_theme::install_fonts(&ctx);
         ui_theme::apply_industrial_theme(&ctx, &ui_theme::Theme::resolved());
+        for width in [1280.0, 1600.0] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(width, 900.0),
+                )),
+                ..Default::default()
+            };
+            for page in [
+                Page::Dpi,
+                Page::Polling,
+                Page::Remap,
+                Page::Macro,
+                Page::Battery,
+            ] {
+                app.page = page;
+                let _ = ctx.run(input.clone(), |ctx| {
+                    crate::ui::shell::draw(&mut app, ctx);
+                    app.modals_ui(ctx);
+                    app.show_toast(ctx);
+                });
+            }
+        }
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),
-                egui::vec2(1020.0, 680.0),
+                egui::vec2(1280.0, 900.0),
             )),
             ..Default::default()
         };
-
-        for page in [
-            Page::Dpi,
-            Page::Polling,
-            Page::Remap,
-            Page::Macro,
-            Page::Battery,
-        ] {
-            app.page = page;
-            let _ = ctx.run(input.clone(), |ctx| {
-                crate::ui::shell::draw(&mut app, ctx);
-                app.modals_ui(ctx);
-                app.show_toast(ctx);
-            });
-        }
 
         let modals = [
             Modal::NewProfile(String::new()),

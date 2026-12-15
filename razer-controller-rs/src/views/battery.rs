@@ -1,140 +1,123 @@
-//! Pagina batteria e informazioni sul dispositivo.
+//! Pagina Batteria: carica, avviso di batteria scarica e informazioni.
 
 use crate::app::App;
-use crate::ui::controls::{number_field, switch_row};
-use crate::ui::theme::{self as ui_theme, tokens, Theme};
+use crate::ui::icons::Icon;
+use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{
-    caption, inspector_row, numeric_value, progress_track, section_label, small_pill, ActionButton,
+    badge::{badge, Tone},
+    button::Button,
+    card::card,
+    input::number_input,
+    setting_row::{setting_row, setting_row_last},
+    text,
+    toggle::toggle,
 };
-use eframe::egui::{self, Align, Layout, RichText};
+use crate::views::common::{bar, gap, section};
+use eframe::egui::{self, FontId, RichText, Ui};
 
-impl App {
-    pub(crate) fn page_battery(&mut self, ui: &mut egui::Ui) {
-        let theme = Theme::load(ui.ctx());
+pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
+    let theme = Theme::load(ui.ctx());
+    let (level, raw, charging, has_data) = match app.battery {
+        Some((level, raw, charging)) => (level, raw, charging, true),
+        None => (0, 0, false, false),
+    };
+    let low = has_data && level <= 20;
+    let bar_color = if has_data { theme.accent } else { theme.text_muted };
 
-        let (level, raw, charging, has_data) = match self.battery {
-            Some((level, raw, charging)) => (level, raw, charging, true),
-            None => (0, 0, false, false),
-        };
-        let color = if !has_data {
-            theme.text_muted
-        } else if charging {
-            theme.synced
-        } else if level <= 20 {
-            theme.error
-        } else if level <= 50 {
-            theme.dirty
-        } else {
-            theme.synced
-        };
+    let mut refresh = false;
+    let mut notify_enabled = app.notify_enabled;
+    let mut notify_threshold = app.notify_threshold;
 
-        let mut refresh = false;
-        let mut notify_enabled = self.notify_enabled;
-        let mut notify_threshold = self.notify_threshold;
-
-        section_label(ui, "Stato");
-        ui.add_space(tokens::GAP_ROW);
+    section(ui, "Stato");
+    card(ui, |ui| {
         ui.horizontal(|ui| {
             if has_data {
-                numeric_value(ui, &level.to_string(), "%", 34.0);
-            } else {
                 ui.label(
-                    RichText::new("--")
-                        .font(ui_theme::font_numeric(34.0))
-                        .color(theme.text_muted),
+                    RichText::new(level.to_string())
+                        .font(FontId::new(
+                            tokens::font::DISPLAY_SIZE,
+                            theme::family_semibold(),
+                        ))
+                        .color(if low { theme.error } else { theme.text_primary }),
                 );
-            }
-            ui.add_space(tokens::GAP_ROW);
-            let (text, pill_color) = if charging {
-                ("IN CARICA", theme.synced)
-            } else if has_data {
-                ("A BATTERIA", theme.text_secondary)
+                ui.add_space(tokens::SPACE_1);
+                ui.label(
+                    RichText::new("%")
+                        .font(FontId::new(
+                            tokens::font::CAPTION_SIZE,
+                            theme::family_regular(),
+                        ))
+                        .color(if low { theme.error } else { theme.text_muted }),
+                );
             } else {
-                ("IN ATTESA", theme.text_muted)
-            };
-            small_pill(ui, &theme, text, pill_color);
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(ActionButton::secondary("Aggiorna")).clicked() {
+                text::hint(ui, "—");
+            }
+            ui.add_space(tokens::SPACE_2);
+            if charging {
+                badge(ui, "IN CARICA", Tone::Success);
+            } else if has_data {
+                badge(ui, "A BATTERIA", Tone::Neutral);
+            } else {
+                badge(ui, "IN ATTESA", Tone::Neutral);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(Button::secondary("Aggiorna").icon(Icon::RotateCcw))
+                    .clicked()
+                {
                     refresh = true;
                 }
             });
         });
-
-        ui.add_space(tokens::GAP_ROW);
-        progress_track(ui, &theme, level as f32 / 100.0, color);
+        ui.add_space(tokens::SPACE_3);
+        bar(ui, &theme, level as f32 / 100.0, bar_color);
+        ui.add_space(tokens::SPACE_1);
         if has_data {
-            caption(ui, &format!("Valore hardware {raw} su 255."));
+            text::hint(ui, &format!("Valore hardware {raw} su 255."));
         } else {
-            caption(ui, "In attesa di lettura dal dispositivo.");
+            text::hint(ui, "In attesa di lettura dal dispositivo.");
         }
+    });
 
-        ui.add_space(tokens::GAP_ROW * 2.0);
-        section_label(ui, "Avviso di batteria scarica");
-        ui.add_space(tokens::GAP_ROW);
-        if switch_row(
-            ui,
-            &theme,
-            "Avvisa sotto la soglia",
-            &mut notify_enabled,
-        ) {
-            // Il salvataggio avviene in fondo alla pagina.
-        }
-        if notify_enabled {
-            inspector_row(ui, "Soglia", false, |ui| {
-                number_field(ui, &mut notify_threshold, 5..=50, "%", 48.0);
-            });
-        }
+    gap(ui);
+    section(ui, "Avviso di batteria scarica");
+    card(ui, |ui| {
+        setting_row(ui, "Avvisa sotto la soglia", None, |ui| {
+            toggle(ui, &mut notify_enabled);
+        });
+        setting_row(ui, "Soglia", Some("Da 5% a 50%"), |ui| {
+            number_input(ui, &mut notify_threshold, 5..=50, "%", tokens::FIELD_W_MD);
+        });
+    });
 
-        ui.add_space(tokens::GAP_ROW * 2.0);
-        section_label(ui, "Informazioni");
-        ui.add_space(tokens::GAP_ROW);
-        let product = self.device_product.clone();
-        inspector_row(ui, "Modello", false, |ui| {
-            ui.label(
-                RichText::new(&product)
-                    .font(ui_theme::font_label())
-                    .color(theme.text_primary),
-            );
+    gap(ui);
+    section(ui, "Informazioni");
+    card(ui, |ui| {
+        setting_row(ui, "Modello", None, |ui| {
+            text::caption(ui, &app.device_product);
         });
-        inspector_row(ui, "Identificativi", false, |ui| {
-            caption(ui, "VID 0x1532 · PID 0x00B8");
+        setting_row(ui, "Identificativi", None, |ui| {
+            text::hint(ui, "VID 0x1532 · PID 0x00B8");
         });
-        inspector_row(ui, "Protocollo", false, |ui| {
-            caption(ui, "Feature report Razer da 90 byte");
+        setting_row(ui, "Protocollo", None, |ui| {
+            text::hint(ui, "Feature report Razer da 90 byte");
         });
-        inspector_row(ui, "Valore hardware", false, |ui| {
-            let text = if has_data {
-                format!("{raw} / 255")
-            } else {
-                "--".to_string()
-            };
-            ui.label(
-                RichText::new(text)
-                    .font(ui_theme::font_numeric(tokens::SIZE_NUMERIC))
-                    .color(theme.text_primary),
-            );
-        });
-        inspector_row(ui, "Connessione", false, |ui| {
-            let text = if self.device_connected {
+        setting_row_last(ui, "Connessione", None, |ui| {
+            let text = if app.device_connected {
                 "Wireless 2.4 GHz"
             } else {
                 "Non connesso"
             };
-            ui.label(
-                RichText::new(text)
-                    .font(ui_theme::font_label())
-                    .color(theme.text_primary),
-            );
+            text::caption(ui, text);
         });
+    });
 
-        if refresh {
-            self.poll_battery_hardware();
-        }
-        if notify_enabled != self.notify_enabled || notify_threshold != self.notify_threshold {
-            self.notify_enabled = notify_enabled;
-            self.notify_threshold = notify_threshold;
-            self.settings.set_notifications(notify_enabled, notify_threshold);
-        }
+    if refresh {
+        app.poll_battery_hardware();
+    }
+    if notify_enabled != app.notify_enabled || notify_threshold != app.notify_threshold {
+        app.notify_enabled = notify_enabled;
+        app.notify_threshold = notify_threshold;
+        app.settings.set_notifications(notify_enabled, notify_threshold);
     }
 }
