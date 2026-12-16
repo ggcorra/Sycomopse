@@ -1,10 +1,10 @@
 //! Finestre modali: profili, macro e configurazione dei tasti.
 
 use crate::app::{App, Modal};
-use crate::ui::theme::{tokens, Theme};
+use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{
     button::Button,
-    input::{number_input, text_input},
+    input::{number_input, text_input, text_input_mono},
     modal::Dialog,
     select::Select,
     setting_row::setting_row,
@@ -14,7 +14,7 @@ use eframe::egui::{self, RichText, Ui};
 
 const KIND_NAMES: [(usize, &str); 6] = [
     (0, "Predefinito"),
-    (1, "Click del mouse"),
+    (1, "Clic del mouse"),
     (2, "Scorciatoia da tastiera"),
     (3, "Ripetizione continua"),
     (4, "Esegui macro"),
@@ -25,8 +25,8 @@ const MOUSE_TARGETS: [(usize, &str); 5] = [
     (0, "Sinistro"),
     (1, "Destro"),
     (2, "Centrale"),
-    (3, "Laterale 1"),
-    (4, "Laterale 2"),
+    (3, "Laterale indietro"),
+    (4, "Laterale avanti"),
 ];
 
 fn dialog_buttons(
@@ -59,28 +59,28 @@ fn dialog_buttons(
 fn name_dialog(
     ui: &mut Ui,
     label: &str,
-    hint: &str,
+    placeholder: &str,
     name: &mut String,
     confirm: &str,
     extra: Option<String>,
 ) -> (bool, bool) {
-    text::caption(ui, label);
+    let _ = text::caption(ui, label);
     ui.add_space(tokens::SPACE_2);
-    let response = text_input(ui, name, hint, ui.available_width());
+    let response = text_input(ui, name, placeholder, ui.available_width());
     if ui.memory(|memory| memory.focused().is_none()) {
         response.request_focus();
     }
     if let Some(extra) = extra {
         ui.add_space(tokens::SPACE_2);
-        text::hint(ui, &extra);
+        let _ = text::hint(ui, &extra);
     }
     let empty = name.trim().is_empty();
     if empty {
         ui.add_space(tokens::SPACE_2);
         ui.label(
             RichText::new("Il nome non può essere vuoto.")
-                .font(crate::ui::theme::font_small())
-                .color(crate::ui::theme::Theme::load(ui.ctx()).error),
+                .font(theme::font_small())
+                .color(Theme::load(ui.ctx()).error),
         );
     }
     let (ok, cancel) = dialog_buttons(ui, confirm, !empty, false);
@@ -107,13 +107,13 @@ impl App {
             Modal::EditButton(_) => "Configura tasto",
         };
 
-        let dialog = Dialog::new("app_modal", title).show(ctx, |ui| {
+        let close = Dialog::new("app_modal", title).show(ctx, |ui| {
             match &mut modal {
                 Modal::NewProfile(name) => {
                     let (ok, cancel) = name_dialog(
                         ui,
                         "Nome del nuovo profilo",
-                        "Per esempio: FPS",
+                        "FPS",
                         name,
                         "Crea",
                         None,
@@ -123,11 +123,9 @@ impl App {
                 }
 
                 Modal::DeleteProfile(name) => {
-                    text::caption(
+                    let _ = text::caption(
                         ui,
-                        &format!(
-                            "Il profilo '{name}' viene rimosso. L'operazione non può essere annullata."
-                        ),
+                        &format!("Il profilo \"{name}\" viene eliminato."),
                     );
                     let (ok, cancel) = dialog_buttons(ui, "Elimina", true, true);
                     confirmed |= ok;
@@ -138,21 +136,19 @@ impl App {
                     let (ok, cancel) = name_dialog(
                         ui,
                         "Nome della macro",
-                        "Per esempio: Triplo click",
+                        "Triplo clic",
                         name,
                         "Salva",
-                        Some(format!("Azioni nella sequenza: {step_count}")),
+                        Some(format!("Azioni: {step_count}")),
                     );
                     confirmed |= ok;
                     cancelled |= cancel;
                 }
 
                 Modal::DeleteMacro(name) => {
-                    text::caption(
+                    let _ = text::caption(
                         ui,
-                        &format!(
-                            "La macro '{name}' viene rimossa. L'operazione non può essere annullata."
-                        ),
+                        &format!("La macro \"{name}\" viene eliminata."),
                     );
                     let (ok, cancel) = dialog_buttons(ui, "Elimina", true, true);
                     confirmed |= ok;
@@ -188,13 +184,13 @@ impl App {
                             }
                             if edit.kind == 3 {
                                 ui.add_space(tokens::SPACE_2);
-                                setting_row(ui, "Intervallo", None, |ui| {
-                                    number_input(
+                                setting_row(ui, "Intervallo (10–1000 ms)", |ui| {
+                                    let _ = number_input(
                                         ui,
                                         &mut edit.interval,
                                         10..=1000,
                                         "ms",
-                                        80.0,
+                                        tokens::FIELD_W_STEP,
                                     );
                                 });
                             }
@@ -202,26 +198,21 @@ impl App {
                         2 => {
                             ui.add_space(tokens::SPACE_3);
                             section_label(ui, "Scorciatoia");
-                            let response = text_input(
+                            let response = text_input_mono(
                                 ui,
                                 &mut edit.keys,
-                                "ctrl+c oppure alt+tab",
+                                "ctrl+c",
                                 ui.available_width(),
                             );
                             if ui.memory(|memory| memory.focused().is_none()) {
                                 response.request_focus();
                             }
-                            ui.add_space(tokens::SPACE_2);
-                            text::hint(
-                                ui,
-                                "Lettere, numeri, frecce, F1-F24, ctrl, alt, shift, win, tab, enter, esc, spazio e segni.",
-                            );
                         }
                         4 => {
                             ui.add_space(tokens::SPACE_3);
                             section_label(ui, "Macro");
                             if macro_names.is_empty() {
-                                text::hint(ui, "Nessuna macro registrata.");
+                                let _ = text::hint(ui, "Nessuna macro registrata.");
                             } else {
                                 let options: Vec<(usize, &str)> = macro_names
                                     .iter()
@@ -249,8 +240,8 @@ impl App {
                         ui.add_space(tokens::SPACE_2);
                         ui.label(
                             RichText::new(error)
-                                .font(crate::ui::theme::font_small())
-                                .color(crate::ui::theme::Theme::load(ui.ctx()).error),
+                                .font(theme::font_small())
+                                .color(Theme::load(ui.ctx()).error),
                         );
                     }
 
@@ -262,8 +253,7 @@ impl App {
                         if edit.to_config().is_some() {
                             confirmed = true;
                         } else {
-                            edit.error =
-                                Some("Scorciatoia non valida. Usa per esempio ctrl+c.".into());
+                            edit.error = Some("Scorciatoia non valida.".into());
                         }
                     }
                 }
@@ -284,13 +274,13 @@ impl App {
                     }
                 }
             }
-        } else if !cancelled && !dialog.close {
+        } else if !cancelled && !close {
             self.modal = Some(modal);
         }
     }
 }
 
 fn section_label(ui: &mut Ui, title: &str) {
-    text::overline(ui, title);
+    let _ = text::overline(ui, title);
     ui.add_space(tokens::SPACE_2);
 }

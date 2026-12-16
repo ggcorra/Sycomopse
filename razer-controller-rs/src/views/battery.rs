@@ -2,18 +2,18 @@
 
 use crate::app::App;
 use crate::ui::icons::Icon;
-use crate::ui::theme::{self, tokens, Theme};
+use crate::ui::theme::{tokens, Theme};
 use crate::ui::widgets::{
-    badge::{badge, Tone},
+    badge::{self, Tone},
     button::Button,
-    card::card,
+    card::readout_frame,
     input::number_input,
     setting_row::{setting_row, setting_row_last},
     text,
     toggle::toggle,
 };
-use crate::views::common::{bar, gap, section};
-use eframe::egui::{self, FontId, RichText, Ui};
+use crate::views::common::{bar, gap, readout, section};
+use eframe::egui::{self, Ui};
 
 pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let theme = Theme::load(ui.ctx());
@@ -29,36 +29,17 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let mut notify_threshold = app.notify_threshold;
 
     section(ui, "Stato");
-    card(ui, |ui| {
+    readout_frame(ui, |ui| {
         ui.horizontal(|ui| {
             if has_data {
-                ui.label(
-                    RichText::new(level.to_string())
-                        .font(FontId::new(
-                            tokens::font::DISPLAY_SIZE,
-                            theme::family_semibold(),
-                        ))
-                        .color(if low { theme.error } else { theme.text_primary }),
-                );
-                ui.add_space(tokens::SPACE_1);
-                ui.label(
-                    RichText::new("%")
-                        .font(FontId::new(
-                            tokens::font::CAPTION_SIZE,
-                            theme::family_regular(),
-                        ))
-                        .color(if low { theme.error } else { theme.text_muted }),
+                let _ = readout(
+                    ui,
+                    &level.to_string(),
+                    "%",
+                    if low { theme.error } else { theme.text_primary },
                 );
             } else {
-                text::hint(ui, "—");
-            }
-            ui.add_space(tokens::SPACE_2);
-            if charging {
-                badge(ui, "IN CARICA", Tone::Success);
-            } else if has_data {
-                badge(ui, "A BATTERIA", Tone::Neutral);
-            } else {
-                badge(ui, "IN ATTESA", Tone::Neutral);
+                let _ = readout(ui, "—", "", theme.text_muted);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -69,63 +50,58 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
                 }
             });
         });
-        ui.add_space(tokens::SPACE_3);
-        bar(ui, &theme, level as f32 / 100.0, bar_color);
         ui.add_space(tokens::SPACE_1);
-        if !app.battery_state.trim().is_empty() {
-            text::hint(ui, &format!("Stato riportato dal mouse: {}.", app.battery_state.trim()));
+        bar(
+            ui,
+            &theme,
+            if has_data { level as f32 / 100.0 } else { 0.0 },
+            bar_color,
+        );
+        ui.add_space(tokens::SPACE_3);
+        if charging {
+            let _ = badge::status(ui, "In carica", Tone::Success);
+        } else if low {
+            let _ = badge::status(ui, "Batteria scarica", Tone::Danger);
         } else if has_data {
-            text::hint(ui, "Livello letto dal driver OpenMouse.");
+            let _ = badge::status(ui, "A batteria", Tone::Neutral);
         } else {
-            text::hint(ui, "In attesa di lettura dal dispositivo.");
+            let _ = badge::status(ui, "In attesa", Tone::Neutral);
         }
     });
 
     gap(ui);
     section(ui, "Avviso di batteria scarica");
-    card(ui, |ui| {
-        setting_row(ui, "Avvisa sotto la soglia", None, |ui| {
-            toggle(ui, &mut notify_enabled);
-        });
-        setting_row(ui, "Soglia", Some("Da 5% a 50%"), |ui| {
-            number_input(ui, &mut notify_threshold, 5..=50, "%", tokens::FIELD_W_MD);
-        });
+    setting_row(ui, "Avvisa sotto la soglia", |ui| {
+        let _ = toggle(ui, &mut notify_enabled);
+    });
+    setting_row_last(ui, "Soglia (5–50%)", |ui| {
+        let _ = number_input(ui, &mut notify_threshold, 5..=50, "%", tokens::FIELD_W_MD);
     });
 
     gap(ui);
     section(ui, "Informazioni");
-    card(ui, |ui| {
-        setting_row(ui, "Modello", None, |ui| {
-            text::caption(ui, &app.device_product);
+    let model = app.device_product.trim();
+    let model = if model.is_empty() || model.eq_ignore_ascii_case("mouse") {
+        "—"
+    } else {
+        model
+    };
+    let identities = app.device_connected && (app.device_vid != 0 || app.device_pid != 0);
+    if identities {
+        setting_row(ui, "Modello", |ui| {
+            let _ = text::caption(ui, model);
         });
-        setting_row(ui, "Identificativi", None, |ui| {
-            if app.device_vid != 0 || app.device_pid != 0 {
-                text::hint(
-                    ui,
-                    &format!("VID {:04X} · PID {:04X}", app.device_vid, app.device_pid),
-                );
-            } else {
-                text::hint(ui, "—");
-            }
+        setting_row_last(ui, "Identificativi", |ui| {
+            let _ = text::code(
+                ui,
+                &format!("VID {:04X} · PID {:04X}", app.device_vid, app.device_pid),
+            );
         });
-        setting_row(ui, "Driver", None, |ui| {
-            let driver = match (app.device_brand.trim(), app.device_driver.trim()) {
-                ("", "") => "—".to_string(),
-                ("", driver) => driver.to_string(),
-                (brand, "") => brand.to_string(),
-                (brand, driver) => format!("{brand} · {driver}"),
-            };
-            text::hint(ui, &driver);
+    } else {
+        setting_row_last(ui, "Modello", |ui| {
+            let _ = text::caption(ui, model);
         });
-        setting_row_last(ui, "Connessione", None, |ui| {
-            let state = if app.device_connected {
-                "Connesso"
-            } else {
-                "Non connesso"
-            };
-            text::caption(ui, state);
-        });
-    });
+    }
 
     if refresh {
         app.poll_battery_hardware();

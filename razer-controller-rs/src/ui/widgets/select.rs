@@ -1,13 +1,11 @@
-//! Select a discesa: trigger 36px, menu in overlay con ombra media.
-
-#![allow(dead_code)] // transitorio: le schermate arrivano al passo 4
+//! Select a discesa: trigger 36px, menu in overlay piatto.
 
 use crate::ui::icons::{self, Icon};
 use crate::ui::theme::Theme;
 use crate::ui::tokens;
 use crate::ui::widgets::foundation::focus_ring;
 use eframe::egui::{
-    self, Align2, CornerRadius, Key, Margin, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align2, CornerRadius, Key, Margin, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 pub struct Select<'a, T> {
@@ -15,6 +13,7 @@ pub struct Select<'a, T> {
     options: &'a [(T, &'a str)],
     selected: Option<T>,
     width: f32,
+    mono: bool,
 }
 
 pub struct SelectResponse<T> {
@@ -29,12 +28,26 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
             options,
             selected,
             width: 160.0,
+            mono: false,
         }
     }
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
         self
+    }
+
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
+    }
+
+    fn font(&self, size: f32) -> egui::FontId {
+        if self.mono {
+            crate::ui::theme::font_numeric(size)
+        } else {
+            egui::FontId::new(size, egui::FontFamily::Proportional)
+        }
     }
 
     pub fn show(self, ui: &mut Ui, theme: &Theme) -> SelectResponse<T> {
@@ -56,12 +69,10 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
             ui.ctx().data_mut(|data| data.insert_temp(open_id, open));
         }
 
-        let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
+        let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
         let hovered = response.hovered();
         ui.painter().rect_filled(rect, radius, theme.control);
-        let border = if response.has_focus() {
-            theme.accent
-        } else if hovered || open {
+        let border = if response.has_focus() || hovered || open {
             theme.accent
         } else {
             theme.border_active
@@ -73,7 +84,7 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
             StrokeKind::Inside,
         );
         if response.has_focus() {
-            focus_ring(ui.painter(), rect, tokens::RADIUS_MD as u8, theme.accent);
+            focus_ring(ui.painter(), rect, tokens::RADIUS_CONTROL as u8, theme.accent);
         }
 
         let label = selected
@@ -88,7 +99,7 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
             egui::pos2(rect.left() + tokens::SPACE_3, rect.center().y),
             Align2::LEFT_CENTER,
             label,
-            egui::FontId::new(tokens::font::BODY_SIZE, egui::FontFamily::Proportional),
+            self.font(tokens::font::BODY_SIZE),
             theme.text_primary,
         );
         icons::paint(
@@ -112,9 +123,9 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
                 .fixed_pos(pos)
                 .show(ui.ctx(), |ui| {
                     egui::Frame::NONE
-                        .fill(theme.elevated)
-                        .stroke(Stroke::new(tokens::BORDER_W, theme.border_subtle))
-                        .corner_radius(CornerRadius::same(tokens::RADIUS_MD as u8))
+                        .fill(theme.surface)
+                        .stroke(Stroke::new(tokens::BORDER_W, theme.border_active))
+                        .corner_radius(CornerRadius::same(tokens::RADIUS_CONTROL as u8))
                         .inner_margin(Margin::same(tokens::SPACE_1 as i8))
                         .show(ui, |ui| {
                             ui.set_width(self.width - tokens::SPACE_2);
@@ -127,18 +138,15 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
                                 if row_response.hovered() {
                                     ui.painter().rect_filled(
                                         row,
-                                        CornerRadius::same(tokens::RADIUS_SM as u8),
-                                        theme.surface,
+                                        CornerRadius::ZERO,
+                                        theme.elevated,
                                     );
                                 }
                                 ui.painter().text(
                                     egui::pos2(row.left() + tokens::SPACE_2, row.center().y),
                                     Align2::LEFT_CENTER,
                                     *label,
-                                    egui::FontId::new(
-                                        tokens::font::BODY_SIZE,
-                                        egui::FontFamily::Proportional,
-                                    ),
+                                    self.font(tokens::font::BODY_SIZE),
                                     if selected == Some(*value) {
                                         theme.text_primary
                                     } else {
@@ -189,8 +197,7 @@ impl<'a, T: Copy + PartialEq> Select<'a, T> {
             ui.ctx().data_mut(|data| data.insert_temp(open_id, open));
         }
 
-        let response: Response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        let _ = response;
+        let _ = response.on_hover_cursor(egui::CursorIcon::PointingHand);
 
         SelectResponse { selected, changed }
     }

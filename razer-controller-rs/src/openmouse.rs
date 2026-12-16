@@ -190,8 +190,14 @@ async fn run(
     let rt = AsyncRuntime::new().map_err(|e| e.to_string())?;
     let ctx = AsyncContext::full(&rt).await.map_err(|e| e.to_string())?;
 
+    #[cfg(windows)]
     let api = Arc::new(core::HidApiHandle::default());
+    #[cfg(windows)]
     let registry = Arc::new(core::HidRegistry::default());
+    #[cfg(not(windows))]
+    let api = Arc::new(core::HidApiHandle);
+    #[cfg(not(windows))]
+    let registry = Arc::new(core::HidRegistry);
     let sink: core::ReportSink = Arc::new(move |payload| {
         let _ = sink_tx.unbounded_send(Msg::InputReport(payload));
     });

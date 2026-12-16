@@ -49,8 +49,8 @@ pub fn defaults() -> Value {
             "macro_play_toggle": "F10"
         },
         "macros": {
-            "Esempio Rapid Fire": {
-                "name": "Esempio Rapid Fire",
+            "Esempio clic rapido": {
+                "name": "Esempio clic rapido",
                 "loop_count": 5,
                 "actions": [
                     {"type": "mouse_down", "button": "left", "delay": 0.05},

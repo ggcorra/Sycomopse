@@ -7,9 +7,12 @@ mod events;
 mod hook;
 mod input;
 mod openmouse;
+#[cfg(test)]
 mod protocol;
 mod recorder;
 mod settings;
+#[cfg(test)]
+mod shots;
 mod tray;
 mod ui;
 mod views;
@@ -32,7 +35,7 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Mouse Control Center",
+        "Controllo mouse",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))),
     )

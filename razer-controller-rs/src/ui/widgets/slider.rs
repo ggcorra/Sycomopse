@@ -1,8 +1,6 @@
-//! Slider a larghezza piena: track sottile, thumb bianco, min/max sotto.
+//! Slider a larghezza piena: binario sottile, cursore rettangolare, min/max mono.
 
-#![allow(dead_code)]
-
-use crate::ui::theme::Theme;
+use crate::ui::theme::{self, Theme};
 use crate::ui::tokens;
 use crate::ui::widgets::foundation::focus_ring;
 use eframe::egui::{
@@ -160,35 +158,33 @@ impl<'a> Slider<'a> {
         } else {
             theme.text_muted
         };
-        let thumb_color = if self.enabled {
-            theme.accent
-        } else {
-            theme.text_muted
-        };
 
-        let radius = CornerRadius::same(tokens::RADIUS_FULL);
-        painter.rect_filled(track, radius, track_color);
+        painter.rect_filled(track, CornerRadius::ZERO, track_color);
         let fraction = ((value - self.min) as f32 / span as f32).clamp(0.0, 1.0);
         let knob_x = track.left() + track.width() * fraction;
         let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
-        painter.rect_filled(filled, radius, fill_color);
+        painter.rect_filled(filled, CornerRadius::ZERO, fill_color);
 
-        let thumb = egui::pos2(knob_x, track.center().y);
-        painter.circle_filled(thumb, tokens::SLIDER_THUMB * 0.5, thumb_color);
-        painter.circle_stroke(
-            thumb,
-            tokens::SLIDER_THUMB * 0.5 - tokens::BORDER_W,
-            Stroke::new(tokens::FOCUS_W, theme.text_on_accent),
+        let thumb = Rect::from_center_size(
+            egui::pos2(knob_x, track.center().y),
+            Vec2::new(tokens::SLIDER_THUMB_W, tokens::SLIDER_THUMB_H),
         );
-
-        if self.enabled && response.has_focus() {
-            focus_ring(&painter, rect, tokens::RADIUS_SM as u8, theme.accent);
+        painter.rect_filled(thumb, CornerRadius::ZERO, fill_color);
+        if self.enabled {
+            painter.line_segment(
+                [
+                    egui::pos2(thumb.center().x, thumb.center().y - tokens::SPACE_1),
+                    egui::pos2(thumb.center().x, thumb.center().y + tokens::SPACE_1),
+                ],
+                Stroke::new(tokens::BORDER_W, theme.text_on_accent),
+            );
         }
 
-        let font = egui::FontId::new(
-            tokens::font::OVERLINE_SIZE,
-            egui::FontFamily::Proportional,
-        );
+        if self.enabled && response.has_focus() {
+            focus_ring(&painter, rect, tokens::RADIUS_CONTROL as u8, theme.accent);
+        }
+
+        let font = theme::font_mono(tokens::font::OVERLINE_SIZE);
         let min_text = format!("{} {}", self.min, self.unit);
         let max_text = format!("{} {}", self.max, self.unit);
         painter.text(

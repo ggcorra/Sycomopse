@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::sync::mpsc::Sender;
 
 #[derive(Clone, Debug)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub enum AppEvent {
     ToggleAutoclicker,
     NextProfile,

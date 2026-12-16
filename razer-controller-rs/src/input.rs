@@ -98,6 +98,7 @@ pub fn vk_for(name: &str) -> Option<u16> {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn key_name_from_vk(vk: u32) -> String {
     let name = match vk {
         0x11 => Some("ctrl"),

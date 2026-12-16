@@ -2,6 +2,7 @@
 
 pub mod canvas;
 pub mod icons;
+pub mod layouts;
 pub mod shell;
 pub mod theme;
 pub mod tokens;

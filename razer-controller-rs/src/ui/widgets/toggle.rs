@@ -1,6 +1,4 @@
-//! Toggle 36x20: track arrotondato e pallino bianco da 16.
-
-#![allow(dead_code)] // transitorio: le schermate arrivano al passo 4
+//! Interruttore meccanico 36x20: binario netto e cursore quadrato, snap immediato.
 
 use crate::ui::theme::Theme;
 use crate::ui::tokens;
@@ -11,7 +9,7 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> Response {
     toggle_enabled(ui, value, true)
 }
 
-/// `enabled = false` congela il controllo e lo mostra al 40%.
+/// `enabled = false` congela il controllo e lo mostra in grigio spento.
 pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response {
     let theme = Theme::load(ui.ctx());
     let (rect, mut response) = ui.allocate_exact_size(
@@ -28,23 +26,23 @@ pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response 
         response.mark_changed();
     }
 
-    let radius = CornerRadius::same(tokens::RADIUS_FULL);
+    let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
     let painter = ui.painter().clone();
     let on = *value;
     let hovered = enabled && response.hovered();
 
-    let (track, mut border, knob) = if !enabled {
-        (theme.elevated, theme.border_subtle, theme.text_muted)
+    let (fill, mut border, knob) = if !enabled {
+        (theme.control, theme.border_subtle, theme.text_muted)
     } else if on {
         (theme.accent, theme.accent, theme.text_on_accent)
     } else {
-        (theme.elevated, theme.border_active, theme.text_muted)
+        (theme.control, theme.border_active, theme.text_muted)
     };
     if hovered && !on {
         border = theme.accent;
     }
 
-    painter.rect_filled(rect, radius, track);
+    painter.rect_filled(rect, radius, fill);
     painter.rect_stroke(
         rect,
         radius,
@@ -52,25 +50,20 @@ pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response 
         egui::StrokeKind::Inside,
     );
 
-    let travel = rect.width() - tokens::TOGGLE_KNOB - tokens::SPACE_1;
+    let travel = rect.width() - tokens::TOGGLE_KNOB - tokens::TOGGLE_INSET * 2.0;
     let x = if on {
-        rect.left() + tokens::SPACE_1 + travel
+        rect.left() + tokens::TOGGLE_INSET + travel
     } else {
-        rect.left() + tokens::SPACE_1
+        rect.left() + tokens::TOGGLE_INSET
     };
-    let center = egui::pos2(x + tokens::TOGGLE_KNOB * 0.5, rect.center().y);
-    painter.circle_filled(center, tokens::TOGGLE_KNOB * 0.5, knob);
+    let knob_rect = Rect::from_min_size(
+        egui::pos2(x, rect.center().y - tokens::TOGGLE_KNOB * 0.5),
+        Vec2::splat(tokens::TOGGLE_KNOB),
+    );
+    painter.rect_filled(knob_rect, CornerRadius::ZERO, knob);
 
     if enabled && response.has_focus() {
-        focus_ring(
-            &painter,
-            Rect::from_min_size(
-                egui::pos2(rect.left(), rect.top()),
-                rect.size(),
-            ),
-            tokens::RADIUS_FULL,
-            theme.accent,
-        );
+        focus_ring(&painter, rect, tokens::RADIUS_CONTROL as u8, theme.accent);
     }
 
     if enabled {
@@ -79,4 +72,3 @@ pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response 
         response
     }
 }
-

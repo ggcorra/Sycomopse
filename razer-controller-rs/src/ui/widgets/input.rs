@@ -1,7 +1,5 @@
 //! Campi input: testo a riga singola e numero con unità.
 
-#![allow(dead_code)]
-
 use crate::ui::theme::{self, Theme};
 use crate::ui::tokens;
 use crate::ui::widgets::foundation::focus_ring;
@@ -11,7 +9,7 @@ use eframe::egui::{
 };
 use std::ops::RangeInclusive;
 
-/// Campo di testo: 36px, sfondo input, bordo forte, focus con anello soft.
+/// Campo di testo: 36px, sfondo input, bordo forte, focus con anello netto.
 pub fn text_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     let theme = Theme::load(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, tokens::BUTTON_H), Sense::hover());
@@ -32,7 +30,25 @@ pub fn text_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Res
     response
 }
 
-/// Campo numerico: un solo bordo, numero a destra, unità dentro il campo.
+/// Variante monospaziata per scorciatoie da tastiera.
+pub fn text_input_mono(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
+    let theme = Theme::load(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, tokens::BUTTON_H), Sense::hover());
+    paint_field(&theme, ui, rect);
+    let inner = rect.shrink2(Vec2::new(tokens::SPACE_3, tokens::SPACE_2));
+    let response = ui.put(
+        inner,
+        TextEdit::singleline(text)
+            .hint_text(hint)
+            .frame(false)
+            .font(theme::font_mono(tokens::font::BODY_SIZE))
+            .text_color(theme.text_primary),
+    );
+    paint_border(&theme, ui, rect, response.has_focus(), false);
+    response
+}
+
+/// Campo numerico: un solo bordo, numero mono a destra, unità dentro il campo.
 pub fn number_input(
     ui: &mut Ui,
     value: &mut i64,
@@ -42,16 +58,13 @@ pub fn number_input(
 ) -> bool {
     let theme = Theme::load(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, tokens::BUTTON_H), Sense::hover());
-    let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
+    let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
     let pad = tokens::SPACE_3;
     let painter = ui.painter().clone();
 
     painter.rect_filled(rect, radius, theme.control);
 
-    let unit_font = egui::FontId::new(
-        tokens::font::CAPTION_SIZE,
-        egui::FontFamily::Proportional,
-    );
+    let unit_font = theme::font_mono(tokens::font::CAPTION_SIZE);
     let unit_width = if unit.is_empty() {
         0.0
     } else {
@@ -76,7 +89,7 @@ pub fn number_input(
         unit_width + tokens::SPACE_1
     };
 
-    let font = FontId::new(tokens::font::LABEL_SIZE, theme::family_semibold());
+    let font = theme::font_numeric(tokens::font::LABEL_SIZE);
     let text = value.to_string();
     let text_width = painter
         .layout_no_wrap(text.clone(), font.clone(), theme.text_primary)
@@ -119,7 +132,7 @@ pub fn number_input(
     let active = response.has_focus() || response.dragged();
     paint_border(&theme, ui, rect, active, false);
     if response.has_focus() {
-        focus_ring(ui.painter(), rect, tokens::RADIUS_MD as u8, theme.accent);
+        focus_ring(ui.painter(), rect, tokens::RADIUS_CONTROL as u8, theme.accent);
     }
     response.changed()
 }
@@ -127,7 +140,7 @@ pub fn number_input(
 fn paint_field(theme: &Theme, ui: &mut Ui, rect: egui::Rect) {
     ui.painter().rect_filled(
         rect,
-        CornerRadius::same(tokens::RADIUS_MD as u8),
+        CornerRadius::same(tokens::RADIUS_CONTROL as u8),
         theme.control,
     );
 }
@@ -142,13 +155,8 @@ fn paint_border(theme: &Theme, ui: &mut Ui, rect: egui::Rect, focused: bool, dis
     };
     ui.painter().rect_stroke(
         rect,
-        CornerRadius::same(tokens::RADIUS_MD as u8),
+        CornerRadius::same(tokens::RADIUS_CONTROL as u8),
         Stroke::new(tokens::BORDER_W, color),
         StrokeKind::Inside,
     );
-}
-
-/// Allinea un'etichetta a destra nella riga corrente.
-pub fn right_aligned(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add);
 }

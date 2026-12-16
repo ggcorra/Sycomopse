@@ -1,28 +1,10 @@
 //! Protocollo hardware USB/HID per periferiche Razer.
 //! Report a 90 byte conforme allo standard OpenRazer, preceduto dal Report ID 0x00.
+//! Modulo di riferimento: i driver attivi passano da OpenMouse.
 
-pub const RAZER_VENDOR_ID: u16 = 0x1532;
-pub const RAZER_VIPER_V3_HYPERSPEED_PID: u16 = 0x00B8;
-
-pub const CMD_CLASS_SYSTEM: u8 = 0x00;
 pub const CMD_CLASS_DPI: u8 = 0x04;
-pub const CMD_CLASS_POWER: u8 = 0x07;
-
-pub const CMD_ID_GET_BATTERY: u8 = 0x80;
-pub const CMD_ID_GET_CHARGING: u8 = 0x84;
 pub const CMD_ID_SET_DPI: u8 = 0x05;
-pub const CMD_ID_GET_POLLING_RATE: u8 = 0x85;
-pub const CMD_ID_SET_POLLING_RATE: u8 = 0x05;
-
-pub const STATUS_BUSY: u8 = 0x01;
 pub const STATUS_SUCCESS: u8 = 0x02;
-
-#[derive(Clone, Copy, Debug)]
-pub struct BatteryStatus {
-    pub level: u8,
-    pub raw: u8,
-    pub charging: bool,
-}
 
 pub const REPORT_LEN: usize = 91;
 
@@ -85,13 +67,6 @@ pub fn parse_battery_response(response: &[u8]) -> Option<(u8, u8)> {
     let raw = response[10];
     let percentage = ((raw as f32 / 255.0) * 100.0).round() as i32;
     Some((percentage.clamp(0, 100) as u8, raw))
-}
-
-pub fn parse_charging_response(response: &[u8]) -> Option<bool> {
-    if !status_ok(response) {
-        return None;
-    }
-    Some(response[10] == 1)
 }
 
 pub fn parse_polling_rate_response(response: &[u8]) -> Option<u32> {

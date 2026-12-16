@@ -1,18 +1,17 @@
-//! Controllo segmentato: segmenti uguali, thumb sul segmento attivo.
-
-#![allow(dead_code)]
+//! Controllo segmentato: segmenti uguali, cursore netto sul segmento attivo.
 
 use crate::ui::theme::{self, Theme};
 use crate::ui::tokens;
 use crate::ui::widgets::foundation::focus_ring;
 use eframe::egui::{
-    self, Align2, CornerRadius, CursorIcon, Key, Sense, Stroke, Ui, Vec2,
+    self, Align2, CornerRadius, CursorIcon, FontId, Key, Sense, Stroke, Ui, Vec2,
 };
 
 pub struct SegmentedControl<'a, T> {
     id: &'a str,
     options: &'a [(T, &'a str)],
     selected: Option<T>,
+    mono: bool,
 }
 
 pub struct SegmentedResponse<T> {
@@ -26,7 +25,14 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             id,
             options,
             selected,
+            mono: false,
         }
+    }
+
+    /// Usa JetBrains Mono per valori numerici (DPI, Hz).
+    pub fn mono(mut self, mono: bool) -> Self {
+        self.mono = mono;
+        self
     }
 
     pub fn show(self, ui: &mut Ui, theme: &Theme) -> SegmentedResponse<T> {
@@ -42,7 +48,7 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
             Sense::hover(),
         );
         let response = ui.interact(rect, ui.make_persistent_id(self.id), Sense::click());
-        let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
+        let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
 
         ui.painter().rect_filled(rect, radius, theme.control);
         ui.painter().rect_stroke(
@@ -101,7 +107,7 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
                 ui.ctx().animate_value_with_time(
                     thumb_id,
                     target,
-                    tokens::motion::BASE,
+                    tokens::motion::SNAP,
                 )
             }
             .clamp(0.0, (count - 1) as f32);
@@ -109,9 +115,14 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
                 egui::pos2(inner.left() + segment_width * animated, inner.top()),
                 Vec2::new(segment_width, inner.height()),
             );
-            ui.painter().rect_filled(thumb, radius, theme.accent);
+            ui.painter().rect_filled(thumb, CornerRadius::ZERO, theme.accent);
         }
 
+        let font = if self.mono {
+            theme::font_numeric(tokens::font::LABEL_SIZE)
+        } else {
+            FontId::new(tokens::font::LABEL_SIZE, theme::family_medium())
+        };
         for (index, (value, label)) in self.options.iter().enumerate() {
             let seg = egui::Rect::from_min_size(
                 egui::pos2(inner.left() + segment_width * index as f32, inner.top()),
@@ -129,13 +140,13 @@ impl<'a, T: Copy + PartialEq> SegmentedControl<'a, T> {
                 seg.center(),
                 Align2::CENTER_CENTER,
                 *label,
-                egui::FontId::new(tokens::font::LABEL_SIZE, theme::family_medium()),
+                font.clone(),
                 color,
             );
         }
 
         if response.has_focus() {
-            focus_ring(ui.painter(), rect, tokens::RADIUS_MD as u8, theme.accent);
+            focus_ring(ui.painter(), rect, tokens::RADIUS_CONTROL as u8, theme.accent);
         }
 
         response.on_hover_cursor(CursorIcon::PointingHand);

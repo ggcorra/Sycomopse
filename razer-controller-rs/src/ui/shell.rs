@@ -5,13 +5,14 @@ use crate::ui::canvas::{self, Annotation};
 use crate::ui::icons::{self, battery_icon, Icon};
 use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{
-    button::{icon_button, Button},
+    badge::{self, Tone},
+    button::{icon_button, Button, Size},
     select::Select,
     text,
 };
 use eframe::egui::{
-    self, Align, Align2, CornerRadius, FontId, Id, Layout, Pos2, Rect, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2,
+    self, Align, Align2, CornerRadius, FontId, Id, Layout, Pos2, Rect, RichText, Sense, Stroke,
+    Ui, UiBuilder, Vec2,
 };
 
 const PANEL_OPEN_KEY: &str = "panel_open";
@@ -66,8 +67,14 @@ fn zone<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
 // SIDEBAR
 // ---------------------------------------------------------------------------
 fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
+    let rect = ui.max_rect();
     ui.painter()
-        .rect_filled(ui.max_rect(), CornerRadius::ZERO, theme.panel);
+        .rect_filled(rect, CornerRadius::ZERO, theme.panel);
+    ui.painter().vline(
+        rect.right() - tokens::BORDER_W * 0.5,
+        rect.y_range(),
+        Stroke::new(tokens::BORDER_W, theme.border_subtle),
+    );
     ui.spacing_mut().item_spacing.y = tokens::NAV_ITEM_GAP;
 
     ui.add_space(tokens::SPACE_5);
@@ -77,19 +84,22 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
         logo(ui, theme);
         ui.add_space(tokens::SPACE_3);
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = tokens::SPACE_1;
-            text::h2(ui, &device_name);
-            text::hint(ui, "Control Center");
+            ui.add_space(tokens::SPACE_1);
+            let _ = text::h2(ui, &device_name);
         });
     });
 
     ui.add_space(tokens::SPACE_6);
+    let battery = app
+        .battery
+        .map(|(level, _, charging)| battery_icon(level, charging))
+        .unwrap_or(Icon::BatteryMedium);
     nav_group(
         ui,
         "Dispositivo",
         &[
             (Page::Dpi, "Sensore", Icon::Crosshair),
-            (Page::Polling, "Polling", Icon::Wifi),
+            (Page::Polling, "Polling", Icon::Pulse),
             (Page::Remap, "Tasti", Icon::Pointer),
         ],
         app,
@@ -99,15 +109,11 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
     nav_group(
         ui,
         "Azioni",
-        &[(Page::Macro, "Macro", Icon::Zap)],
+        &[(Page::Macro, "Macro", Icon::Terminal)],
         app,
         theme,
     );
     ui.add_space(tokens::SPACE_6);
-    let battery = app
-        .battery
-        .map(|(level, _, charging)| battery_icon(level, charging))
-        .unwrap_or(Icon::BatteryMedium);
     nav_group(
         ui,
         "Stato",
@@ -116,39 +122,14 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
         theme,
     );
 
-    let footer_height = tokens::SPACE_16
-        + tokens::SPACE_3
-        + tokens::SPACE_3
-        + tokens::SPACE_5
-        + tokens::SPACE_4;
-    let footer_rect = Rect::from_min_max(
-        Pos2::new(ui.max_rect().left(), ui.max_rect().bottom() - footer_height),
-        ui.max_rect().max,
-    );
-    let mut footer = ui.new_child(
-        UiBuilder::new()
-            .max_rect(footer_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    footer.spacing_mut().item_spacing.y = 0.0;
-    footer.add_space(tokens::SPACE_3);
-    footer.horizontal(|ui| {
-        ui.add_space(tokens::SPACE_4);
-        device_card(app, ui, theme);
-    });
-    footer.add_space(tokens::SPACE_3);
-    footer.horizontal(|ui| {
-        ui.add_space(tokens::SPACE_5);
-        text::hint(ui, "v2.0.0");
-    });
-    footer.add_space(tokens::SPACE_4);
+    sidebar_footer(app, ui, theme);
 }
 
 fn logo(ui: &mut Ui, theme: &Theme) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(tokens::LOGO_SIZE), Sense::hover());
     ui.painter().rect_filled(
         rect,
-        CornerRadius::same(tokens::RADIUS_SM as u8),
+        CornerRadius::same(tokens::RADIUS_CONTROL as u8),
         theme.accent,
     );
     icons::paint(
@@ -168,7 +149,7 @@ fn nav_group(
 ) {
     ui.horizontal(|ui| {
         ui.add_space(tokens::SPACE_5);
-        text::overline(ui, title);
+        let _ = text::overline(ui, title);
     });
     ui.add_space(tokens::SPACE_2);
     ui.spacing_mut().item_spacing.y = tokens::NAV_ITEM_GAP;
@@ -180,161 +161,154 @@ fn nav_group(
 }
 
 fn nav_item(ui: &mut Ui, theme: &Theme, icon: Icon, label: &str, active: bool) -> egui::Response {
-    let (full, response) = ui.allocate_exact_size(
+    let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), tokens::NAV_H),
         Sense::click(),
     );
-    let rect = Rect::from_min_size(
-        Pos2::new(full.left() + tokens::SPACE_2, full.top()),
-        Vec2::new(full.width() - tokens::SPACE_4, full.height()),
-    );
     let hovered = response.hovered();
-    let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
 
     if active {
-        ui.painter().rect_filled(rect, radius, theme.accent);
+        ui.painter()
+            .rect_filled(rect, CornerRadius::ZERO, theme.surface);
+        let bar = Rect::from_min_size(rect.min, Vec2::new(tokens::FOCUS_W, rect.height()));
+        ui.painter()
+            .rect_filled(bar, CornerRadius::ZERO, theme.accent);
     } else if hovered {
         ui.painter()
-            .rect_filled(rect, radius, theme.elevated);
+            .rect_filled(rect, CornerRadius::ZERO, theme.elevated);
     }
 
-    let (icon_color, text_color) = if active {
-        (theme.text_on_accent, theme.text_on_accent)
-    } else if hovered {
-        (theme.text_primary, theme.text_primary)
+    let color = if active || hovered {
+        theme.text_primary
     } else {
-        (theme.text_secondary, theme.text_secondary)
+        theme.text_secondary
     };
 
+    let icon_center = Pos2::new(
+        rect.left() + tokens::SPACE_5 + tokens::ICON_SIDEBAR * 0.5,
+        rect.center().y,
+    );
     icons::paint(
         ui.painter(),
-        Rect::from_center_size(
-            Pos2::new(
-                rect.left() + tokens::SPACE_3 + tokens::ICON_SIDEBAR * 0.5,
-                rect.center().y,
-            ),
-            Vec2::splat(tokens::ICON_SIDEBAR),
-        ),
+        Rect::from_center_size(icon_center, Vec2::splat(tokens::ICON_SIDEBAR)),
         icon,
-        icon_color,
+        color,
     );
     ui.painter().text(
         Pos2::new(
-            rect.left() + tokens::SPACE_3 + tokens::ICON_SIDEBAR + tokens::SPACE_3,
+            rect.left() + tokens::SPACE_5 + tokens::ICON_SIDEBAR + tokens::SPACE_3,
             rect.center().y,
         ),
         Align2::LEFT_CENTER,
         label,
         FontId::new(tokens::font::LABEL_SIZE, theme::family_medium()),
-        text_color,
+        color,
     );
 
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn device_card(app: &App, ui: &mut Ui, theme: &Theme) {
-    let width = tokens::SIDEBAR_W - tokens::SPACE_4 * 2.0;
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(width, tokens::SPACE_16),
+/// Punto unico per stato dispositivo e batteria, sempre visibile in basso.
+fn sidebar_footer(app: &App, ui: &mut Ui, theme: &Theme) {
+    let panel = ui.max_rect();
+    let footer_rect = Rect::from_min_max(
+        Pos2::new(panel.left(), panel.bottom() - tokens::SIDEBAR_FOOTER_H),
+        panel.max,
+    );
+    let mut footer = ui.new_child(
+        UiBuilder::new()
+            .max_rect(footer_rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    footer.spacing_mut().item_spacing.y = 0.0;
+    // Le righe del footer non contengono bottoni: senza questo, ogni
+    // `horizontal` prenota BUTTON_H (36 px) e la versione finisce sotto il bordo.
+    footer.spacing_mut().interact_size.y = 0.0;
+    footer.painter().hline(
+        footer_rect.x_range(),
+        footer_rect.top() + tokens::BORDER_W * 0.5,
+        Stroke::new(tokens::BORDER_W, theme.border_subtle),
+    );
+    footer.add_space(tokens::SPACE_4);
+
+    footer.horizontal(|ui| {
+        ui.add_space(tokens::SPACE_5);
+        let (label, tone) = if app.device_connected {
+            ("Collegato", Tone::Success)
+        } else if app.device_connecting {
+            ("Connessione in corso", Tone::Warning)
+        } else {
+            ("Non collegato", Tone::Neutral)
+        };
+        let _ = badge::status(ui, label, tone);
+    });
+    footer.add_space(tokens::SPACE_3);
+    footer.horizontal(|ui| {
+        ui.add_space(tokens::SPACE_5);
+        battery_summary(ui, app, theme);
+    });
+    footer.add_space(tokens::SPACE_4);
+    footer.horizontal(|ui| {
+        ui.add_space(tokens::SPACE_5);
+        ui.label(
+            RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                .font(theme::font_mono(tokens::font::OVERLINE_SIZE))
+                .color(theme.text_muted),
+        );
+    });
+}
+
+fn battery_summary(ui: &mut Ui, app: &App, theme: &Theme) {
+    let level = app.battery.map(|(level, _, _)| level);
+    let charging = app.battery.map(|(_, _, charging)| charging).unwrap_or(false);
+    let low = level.is_some_and(|value| value <= 20 && !charging);
+    let icon = level
+        .map(|value| battery_icon(value, charging))
+        .unwrap_or(Icon::BatteryMedium);
+
+    let (_, icon_response) = ui.allocate_exact_size(
+        Vec2::splat(tokens::ICON_BADGE),
         Sense::hover(),
     );
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(tokens::RADIUS_MD as u8),
-        theme.surface,
-        Stroke::new(tokens::BORDER_W, theme.border_subtle),
-        StrokeKind::Inside,
-    );
-
-    let left = rect.left() + tokens::SPACE_3;
-    let top = rect.top() + tokens::SPACE_3;
     icons::paint(
         ui.painter(),
-        Rect::from_center_size(
-            Pos2::new(
-                left + tokens::ICON_INLINE * 0.5,
-                top + tokens::ICON_INLINE * 0.5,
-            ),
-            Vec2::splat(tokens::ICON_INLINE),
-        ),
-        Icon::Mouse,
-        theme.text_secondary,
-    );
-    ui.painter().text(
-        Pos2::new(left + tokens::ICON_INLINE + tokens::SPACE_2, top + tokens::SPACE_2),
-        Align2::LEFT_CENTER,
-        app.short_name(),
-        FontId::new(tokens::font::LABEL_SIZE, theme::family_medium()),
-        theme.text_primary,
-    );
-
-    let dot = Pos2::new(
-        rect.right() - tokens::SPACE_3 - tokens::DOT_D * 0.5,
-        top + tokens::SPACE_2,
-    );
-    if app.device_connected {
-        ui.painter().circle_filled(
-            dot,
-            tokens::DOT_D * 0.5,
-            theme.synced,
-        );
-    } else {
-        let color = if app.device_connecting {
-            theme.text_secondary
-        } else {
-            tokens::color(tokens::color::DOT_OFF)
-        };
-        ui.painter().circle_stroke(
-            dot,
-            tokens::DOT_D * 0.5,
-            Stroke::new(tokens::BORDER_W, color),
-        );
-    }
-
-    let level = app.battery.map(|(level, _, _)| level).unwrap_or(0);
-    let charging = app.battery.map(|(_, _, charging)| charging).unwrap_or(false);
-    let low = app.battery.is_some_and(|(level, _, _)| level <= 20);
-    let row_y = rect.bottom() - tokens::SPACE_3 - tokens::SPACE_2;
-    icons::paint(
-        ui.painter(),
-        Rect::from_center_size(
-            Pos2::new(
-                left + tokens::ICON_BADGE * 0.5,
-                row_y,
-            ),
-            Vec2::splat(tokens::ICON_BADGE),
-        ),
-        battery_icon(level, charging),
+        icon_response.rect,
+        icon,
         if low { theme.error } else { theme.text_secondary },
     );
-    let percent_x = left + tokens::ICON_BADGE + tokens::SPACE_2;
-    ui.painter().text(
-        Pos2::new(percent_x, row_y),
-        Align2::LEFT_CENTER,
-        format!("{level}%"),
-        FontId::new(tokens::font::CAPTION_SIZE, theme::family_semibold()),
-        if low { theme.error } else { theme.text_primary },
+    ui.add_space(tokens::SPACE_1);
+    let label = match level {
+        Some(value) => format!("{value}%"),
+        None => "—".into(),
+    };
+    ui.label(
+        RichText::new(label)
+            .font(theme::font_numeric(tokens::font::CAPTION_SIZE))
+            .color(if low { theme.error } else { theme.text_primary }),
     );
+    ui.add_space(tokens::SPACE_3);
 
-    let bar_left = percent_x + tokens::SPACE_10;
-    let bar_right = rect.right() - tokens::SPACE_3;
-    let bar = Rect::from_min_max(
-        Pos2::new(bar_left, row_y - tokens::BORDER_W * 2.0),
-        Pos2::new(bar_right.max(bar_left), row_y + tokens::BORDER_W * 2.0),
+    let bar_width = (ui.available_width() - tokens::SPACE_5).max(tokens::SPACE_8);
+    let (bar_rect, _) = ui.allocate_exact_size(
+        Vec2::new(bar_width, tokens::SLIDER_TRACK_H),
+        Sense::hover(),
     );
-    ui.painter().rect_filled(
-        bar,
-        CornerRadius::same(tokens::RADIUS_FULL),
-        theme.border_subtle,
+    let track = Rect::from_center_size(
+        bar_rect.center(),
+        Vec2::new(bar_rect.width(), tokens::SLIDER_TRACK_H),
     );
-    if level > 0 {
-        let mut fill = bar;
-        fill.set_width(bar.width() * level as f32 / 100.0);
-        ui.painter().rect_filled(
-            fill,
-            CornerRadius::same(tokens::RADIUS_FULL),
-            theme.accent,
-        );
+    ui.painter()
+        .rect_filled(track, CornerRadius::ZERO, theme.border_subtle);
+    if let Some(level) = level {
+        if level > 0 {
+            let mut fill = track;
+            fill.set_width(track.width() * level as f32 / 100.0);
+            ui.painter().rect_filled(
+                fill,
+                CornerRadius::ZERO,
+                if low { theme.error } else { theme.accent },
+            );
+        }
     }
 }
 
@@ -346,7 +320,12 @@ fn topbar(app: &mut App, ui: &mut Ui, theme: &Theme, wide: bool) {
         Vec2::new(ui.available_width(), tokens::TOPBAR_H),
         Sense::hover(),
     );
-    let (title, subtitle) = page_titles(app.page);
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - tokens::BORDER_W * 0.5,
+        Stroke::new(tokens::BORDER_W, theme.border_subtle),
+    );
+    let title = page_title(app.page);
     let mut chosen: Option<String> = None;
     let mut toggle_panel = false;
 
@@ -357,11 +336,7 @@ fn topbar(app: &mut App, ui: &mut Ui, theme: &Theme, wide: bool) {
     );
     child.horizontal(|ui| {
         ui.add_space(tokens::PAGE_PAD);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = tokens::SPACE_1;
-            text::h1(ui, title);
-            text::hint(ui, subtitle);
-        });
+        let _ = text::h1(ui, title);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(tokens::PAGE_PAD);
             if !wide {
@@ -389,6 +364,15 @@ fn topbar(app: &mut App, ui: &mut Ui, theme: &Theme, wide: bool) {
                     chosen = app.profiles.get(index).cloned();
                 }
             }
+            ui.add_space(tokens::SPACE_3);
+            ui.label(
+                RichText::new("PROFILO")
+                    .font(FontId::new(
+                        tokens::font::OVERLINE_SIZE,
+                        theme::family_semibold(),
+                    ))
+                    .color(theme.text_muted),
+            );
         });
     });
 
@@ -422,80 +406,32 @@ fn showcase(app: &mut App, ui: &mut Ui, theme: &Theme) {
     };
     let annotation = match app.page {
         Page::Dpi => Some(Annotation {
-            hotspot: 2,
             label: "Sensore",
             value: &value,
         }),
         Page::Polling => Some(Annotation {
-            hotspot: 2,
             label: "Interfaccia",
             value: &value,
         }),
         Page::Battery => Some(Annotation {
-            hotspot: 2,
             label: "Batteria",
             value: &value,
         }),
         _ => None,
     };
 
-    if let Some(index) = canvas::mouse_canvas(ui, theme, inner, annotation, app.photo.as_ref()) {
+    let layout = app.mouse_layout();
+    if let Some(index) = canvas::mouse_canvas(
+        ui,
+        theme,
+        inner,
+        layout,
+        annotation,
+        app.photo.as_ref(),
+    ) {
         app.page = Page::Remap;
         crate::views::remap::open_editor(app, index);
     }
-    status_badge(ui, app, theme, area);
-}
-
-fn status_badge(ui: &mut Ui, app: &App, theme: &Theme, area: Rect) {
-    let (label, color, hollow) = if app.device_connected {
-        ("Collegato", theme.synced, false)
-    } else if app.device_connecting {
-        ("Ricerca hardware", theme.text_secondary, true)
-    } else {
-        ("Non collegato", tokens::color(tokens::color::DOT_OFF), true)
-    };
-    let font = FontId::new(tokens::font::CAPTION_SIZE, theme::family_medium());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, theme.text_secondary);
-    let width = tokens::SPACE_3 * 2.0
-        + tokens::DOT_D
-        + tokens::STATUS_BADGE_GAP
-        + galley.size().x;
-    let rect = Rect::from_center_size(
-        Pos2::new(
-            area.center().x,
-            area.bottom() - tokens::SPACE_6 - tokens::STATUS_BADGE_H * 0.5,
-        ),
-        Vec2::new(width, tokens::STATUS_BADGE_H),
-    );
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        CornerRadius::same(tokens::RADIUS_FULL),
-        theme.elevated,
-        Stroke::new(tokens::BORDER_W, theme.border_subtle),
-        StrokeKind::Inside,
-    );
-    let dot_x = rect.left() + tokens::SPACE_3 + tokens::DOT_D * 0.5;
-    let dot_center = Pos2::new(dot_x, rect.center().y);
-    if hollow {
-        painter.circle_stroke(
-            dot_center,
-            tokens::DOT_D * 0.5,
-            Stroke::new(tokens::BORDER_W, color),
-        );
-    } else {
-        painter.circle_filled(dot_center, tokens::DOT_D * 0.5, color);
-    }
-    painter.galley(
-        Pos2::new(
-            dot_x + tokens::DOT_D * 0.5 + tokens::STATUS_BADGE_GAP,
-            rect.center().y - galley.size().y * 0.5,
-        ),
-        galley,
-        theme.text_secondary,
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +439,9 @@ fn status_badge(ui: &mut Ui, app: &App, theme: &Theme, area: Rect) {
 // ---------------------------------------------------------------------------
 fn panel(app: &mut App, ui: &mut Ui, theme: &Theme, drawer: bool) {
     let rect = ui.max_rect();
-    let footer_top = rect.bottom() - tokens::PANEL_FOOTER_H;
+    let dirty = app.is_dirty();
+    let footer_h = if dirty { tokens::PANEL_FOOTER_H } else { 0.0 };
+    let footer_top = rect.bottom() - footer_h;
     ui.painter()
         .rect_filled(rect, CornerRadius::ZERO, theme.panel);
     if !drawer {
@@ -514,41 +452,48 @@ fn panel(app: &mut App, ui: &mut Ui, theme: &Theme, drawer: bool) {
         );
     }
 
-    ui.add_space(tokens::SPACE_5);
-    let mut close = false;
-    ui.horizontal(|ui| {
-        ui.add_space(tokens::SPACE_5);
-        text::h2(ui, page_titles(app.page).0);
-        if drawer {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(tokens::SPACE_3);
-                if icon_button(ui, Icon::X, "Chiudi", false).clicked() {
-                    close = true;
-                }
-            });
+    let mut content_top = rect.top();
+    if drawer {
+        let header_h = tokens::SPACE_12;
+        let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), header_h));
+        let mut header = ui.new_child(
+            UiBuilder::new()
+                .max_rect(header_rect)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        header.add_space(tokens::SPACE_3);
+        if icon_button(&mut header, Icon::X, "Chiudi", false).clicked() {
+            set_panel_open(ui.ctx(), false);
         }
-    });
-    ui.add_space(tokens::SPACE_3);
-    rule(ui, theme);
-    if close {
-        set_panel_open(ui.ctx(), false);
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top() + header_h - tokens::BORDER_W * 0.5,
+            Stroke::new(tokens::BORDER_W, theme.border_subtle),
+        );
+        content_top = rect.top() + header_h;
     }
 
-    let scroll_height =
-        (footer_top - ui.cursor().top()).max(tokens::SPACE_12);
+    let scroll_height = (footer_top - content_top).max(tokens::SPACE_12);
+    let body_rect = Rect::from_min_max(
+        Pos2::new(rect.left(), content_top),
+        Pos2::new(rect.right(), footer_top),
+    );
+    let mut body = ui.new_child(
+        UiBuilder::new()
+            .max_rect(body_rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
     egui::ScrollArea::vertical()
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .max_height(scroll_height)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
+        .show(&mut body, |ui| {
             ui.add_space(tokens::SPACE_5);
             ui.horizontal(|ui| {
                 ui.add_space(tokens::SPACE_5);
                 ui.vertical(|ui| {
                     ui.set_width(
-                        (rect.width()
-                            - tokens::SPACE_5 * 2.0
-                            - tokens::SCROLLBAR_W)
+                        (rect.width() - tokens::SPACE_5 * 2.0 - tokens::SCROLLBAR_W)
                             .max(tokens::SPACE_5),
                     );
                     match app.page {
@@ -563,50 +508,41 @@ fn panel(app: &mut App, ui: &mut Ui, theme: &Theme, drawer: bool) {
             });
         });
 
-    let footer_rect = Rect::from_min_max(
-        Pos2::new(rect.left(), footer_top),
-        rect.max,
-    );
-    let mut footer = ui.new_child(
-        UiBuilder::new()
-            .max_rect(footer_rect)
-            .layout(Layout::top_down(Align::Min)),
-    );
-    rule(&mut footer, theme);
-    panel_footer(app, &mut footer);
-}
-
-fn panel_footer(app: &mut App, ui: &mut Ui) {
-    ui.add_space(tokens::SPACE_3);
-    ui.horizontal(|ui| {
-        ui.add_space(tokens::SPACE_5);
-        text::hint(ui, "Salvataggio automatico");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    if dirty {
+        let footer_rect = Rect::from_min_max(Pos2::new(rect.left(), footer_top), rect.max);
+        let mut footer = ui.new_child(
+            UiBuilder::new()
+                .max_rect(footer_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        footer.painter().hline(
+            footer_rect.x_range(),
+            footer_top + tokens::BORDER_W * 0.5,
+            Stroke::new(tokens::BORDER_W, theme.border_subtle),
+        );
+        footer.add_space(tokens::SPACE_3);
+        footer.horizontal(|ui| {
             ui.add_space(tokens::SPACE_5);
-            if ui
-                .add(
-                    Button::secondary("Ripristina")
-                        .icon(Icon::RotateCcw)
-                        .size(crate::ui::widgets::button::Size::Small)
-                        .enabled(app.is_dirty()),
-                )
-                .clicked()
-            {
-                app.revert_to_device();
-            }
+            ui.label(
+                RichText::new("Modificato")
+                    .font(theme::font_mono(tokens::font::CAPTION_SIZE))
+                    .color(theme.text_secondary),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(tokens::SPACE_5);
+                if ui
+                    .add(
+                        Button::secondary("Ripristina")
+                            .icon(Icon::RotateCcw)
+                            .size(Size::Small),
+                    )
+                    .clicked()
+                {
+                    app.revert_to_device();
+                }
+            });
         });
-    });
-    ui.add_space(tokens::SPACE_3);
-}
-
-fn rule(ui: &mut Ui, theme: &Theme) {
-    let y = ui.cursor().top() + tokens::BORDER_W * 0.5;
-    ui.painter().hline(
-        ui.max_rect().x_range(),
-        y,
-        Stroke::new(tokens::BORDER_W, theme.border_subtle),
-    );
-    ui.add_space(tokens::BORDER_W);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -662,15 +598,12 @@ fn set_panel_open(ctx: &egui::Context, open: bool) {
     ctx.request_repaint();
 }
 
-// ---------------------------------------------------------------------------
-// Aiutanti
-// ---------------------------------------------------------------------------
-fn page_titles(page: Page) -> (&'static str, &'static str) {
+fn page_title(page: Page) -> &'static str {
     match page {
-        Page::Dpi => ("Sensore", "Sensibilità e profili"),
-        Page::Polling => ("Polling", "Frequenza di trasmissione"),
-        Page::Remap => ("Tasti", "Mappatura dei pulsanti"),
-        Page::Macro => ("Macro", "Autoclicker e sequenze"),
-        Page::Battery => ("Batteria", "Carica e avvisi"),
+        Page::Dpi => "Sensore",
+        Page::Polling => "Polling",
+        Page::Remap => "Tasti",
+        Page::Macro => "Macro",
+        Page::Battery => "Batteria",
     }
 }

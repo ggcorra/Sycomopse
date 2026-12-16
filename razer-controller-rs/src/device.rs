@@ -10,7 +10,6 @@ use std::fmt;
 #[derive(Debug, Clone)]
 pub enum DeviceError {
     NotFound(String),
-    AccessDenied(String),
     NotConnected,
     Protocol(String),
     Comm(String),
@@ -20,7 +19,6 @@ impl fmt::Display for DeviceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DeviceError::NotFound(m) => write!(f, "{m}"),
-            DeviceError::AccessDenied(m) => write!(f, "{m}"),
             DeviceError::NotConnected => write!(f, "Il dispositivo non è connesso."),
             DeviceError::Protocol(m) => write!(f, "{m}"),
             DeviceError::Comm(m) => write!(f, "{m}"),
@@ -36,7 +34,6 @@ pub struct DeviceInfo {
     pub key: String,
     pub name: String,
     pub brand: String,
-    pub driver: String,
     pub vendor_id: u16,
     pub product_id: u16,
     pub dpi: i32,
@@ -56,7 +53,6 @@ impl Default for DeviceInfo {
             key: String::new(),
             name: "Mouse".into(),
             brand: String::new(),
-            driver: String::new(),
             vendor_id: 0,
             product_id: 0,
             dpi: 0,
@@ -195,7 +191,6 @@ impl Device {
                         key: key.clone(),
                         name: name.clone(),
                         brand: brand.clone(),
-                        driver: driver.clone(),
                         vendor_id,
                         product_id,
                         ..DeviceInfo::default()

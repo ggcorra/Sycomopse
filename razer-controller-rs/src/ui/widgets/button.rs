@@ -1,6 +1,4 @@
-//! Bottone con cinque varianti, tre taglie e tutti gli stati di interazione.
-
-#![allow(dead_code)] // transitorio: le schermate arrivano al passo 4
+//! Bottone con tre varianti, due taglie e tutti gli stati di interazione.
 
 use crate::ui::icons::{self, Icon};
 use crate::ui::theme::{self, Theme};
@@ -15,7 +13,6 @@ use eframe::egui::{
 pub enum Variant {
     Primary,
     Secondary,
-    Ghost,
     Danger,
 }
 
@@ -23,7 +20,6 @@ pub enum Variant {
 pub enum Size {
     Small,
     Medium,
-    Large,
 }
 
 impl Size {
@@ -31,7 +27,6 @@ impl Size {
         match self {
             Size::Small => tokens::BUTTON_SM_H,
             Size::Medium => tokens::BUTTON_H,
-            Size::Large => tokens::BUTTON_LG_H,
         }
     }
 }
@@ -61,10 +56,6 @@ impl<'a> Button<'a> {
 
     pub fn secondary(label: &'a str) -> Self {
         Self::new(label, Variant::Secondary)
-    }
-
-    pub fn ghost(label: &'a str) -> Self {
-        Self::new(label, Variant::Ghost)
     }
 
     pub fn danger(label: &'a str) -> Self {
@@ -106,15 +97,21 @@ impl<'a> Button<'a> {
                 };
                 (Color32::TRANSPARENT, Some(border), theme.text_primary)
             }
-            Variant::Ghost => {
-                let text = if hovered || pressed {
-                    theme.text_primary
+            Variant::Danger => {
+                let fill = if pressed {
+                    theme.error
+                } else if hovered {
+                    theme.elevated
                 } else {
-                    theme.text_secondary
+                    Color32::TRANSPARENT
                 };
-                (Color32::TRANSPARENT, None, text)
+                let text = if pressed {
+                    theme.text_on_accent
+                } else {
+                    theme.error
+                };
+                (fill, Some(theme.error), text)
             }
-            Variant::Danger => (Color32::TRANSPARENT, None, theme.error),
         }
     }
 }
@@ -122,7 +119,7 @@ impl<'a> Button<'a> {
 impl Widget for Button<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let theme = Theme::load(ui.ctx());
-        let font = FontId::new(tokens::font::BODY_SIZE, theme::family_medium());
+        let font = FontId::new(tokens::font::LABEL_SIZE, theme::family_medium());
         let text_width = ui
             .painter()
             .layout_no_wrap(self.label.to_owned(), font.clone(), Color32::WHITE)
@@ -149,7 +146,7 @@ impl Widget for Button<'_> {
         let hovered = self.enabled && response.hovered();
         let pressed = self.enabled && response.is_pointer_button_down_on();
         let (mut fill, mut border, mut text_color) = self.colors(&theme, hovered, pressed);
-        let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
+        let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
 
         let painter = ui.painter().clone();
         if !self.enabled {
@@ -162,35 +159,33 @@ impl Widget for Button<'_> {
             text_color = theme.text_muted;
         }
 
-        let draw_rect = rect;
-
         if fill != Color32::TRANSPARENT {
-            painter.rect_filled(draw_rect, radius, fill);
+            painter.rect_filled(rect, radius, fill);
         }
         if let Some(border) = border {
             painter.rect_stroke(
-                draw_rect,
+                rect,
                 radius,
                 Stroke::new(tokens::BORDER_W, border),
                 StrokeKind::Inside,
             );
         }
         if response.has_focus() {
-            focus_ring(&painter, draw_rect, tokens::RADIUS_MD as u8, theme.accent);
+            focus_ring(&painter, rect, tokens::RADIUS_CONTROL as u8, theme.accent);
         }
 
         let content_width = icon_width + gap + text_width;
-        let mut x = draw_rect.center().x - content_width * 0.5;
+        let mut x = rect.center().x - content_width * 0.5;
         if let Some(icon) = self.icon {
             let icon_rect = egui::Rect::from_center_size(
-                egui::pos2(x + icon_width * 0.5, draw_rect.center().y),
+                egui::pos2(x + icon_width * 0.5, rect.center().y),
                 Vec2::splat(tokens::ICON_BUTTON),
             );
             icons::paint(&painter, icon_rect, icon, text_color);
             x += icon_width + gap;
         }
         painter.text(
-            egui::pos2(x, draw_rect.center().y),
+            egui::pos2(x, rect.center().y),
             Align2::LEFT_CENTER,
             self.label,
             font,
@@ -205,7 +200,7 @@ impl Widget for Button<'_> {
     }
 }
 
-/// Bottone quadrato di sola icona: 36x36, variante ghost.
+/// Bottone quadrato di sola icona: 36x36.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str, active: bool) -> Response {
     icon_button_sized(ui, icon, label, active, tokens::ICON_BTN)
 }
@@ -218,7 +213,7 @@ pub fn icon_button_sm(ui: &mut Ui, icon: Icon, label: &str, active: bool) -> Res
 fn icon_button_sized(ui: &mut Ui, icon: Icon, label: &str, active: bool, size: f32) -> Response {
     let theme = Theme::load(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let radius = CornerRadius::same(tokens::RADIUS_MD as u8);
+    let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
     let hovered = response.hovered();
 
     let (fill, color) = if active {
@@ -233,7 +228,7 @@ fn icon_button_sized(ui: &mut Ui, icon: Icon, label: &str, active: bool, size: f
         ui.painter().rect_filled(rect, radius, fill);
     }
     if response.has_focus() {
-        focus_ring(ui.painter(), rect, tokens::RADIUS_MD as u8, theme.accent);
+        focus_ring(ui.painter(), rect, tokens::RADIUS_CONTROL as u8, theme.accent);
     }
     icons::paint(
         ui.painter(),

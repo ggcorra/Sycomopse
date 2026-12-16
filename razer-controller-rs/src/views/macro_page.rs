@@ -1,22 +1,24 @@
-//! Pagina Macro: autoclicker e sequenze registrate.
+//! Pagina Macro: clic automatico e sequenze registrate.
 
 use crate::app::{App, Modal};
 use crate::ui::icons::Icon;
-use crate::ui::theme::{tokens, Theme};
+use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{
-    badge::{badge, Tone},
+    badge::{self, Tone},
     button::{icon_button, Button, Size},
-    card::card,
+    foundation::hairline,
     input::number_input,
     segmented::SegmentedControl,
     select::Select,
-    setting_row::setting_row,
+    setting_row::{setting_row, setting_row_last},
     text,
     toggle::toggle,
 };
 use crate::views::common::{gap, section};
 use crate::views::format::{step_detail_text, step_type_text};
-use eframe::egui::{self, Ui};
+use eframe::egui::{
+    self, Align, Align2, Label, Layout, Rect, RichText, Sense, Ui, UiBuilder, Vec2,
+};
 use serde_json::Value;
 
 const AC_BUTTONS: [(usize, &str); 3] = [(0, "Sinistro"), (1, "Destro"), (2, "Centrale")];
@@ -51,184 +53,169 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let mut delay_change: Option<(usize, f64)> = None;
     let mut clear = false;
 
-    section(ui, "Autoclicker");
-    card(ui, |ui| {
-        ui.horizontal(|ui| {
-            let (label, tone) = if ac_running {
-                ("ATTIVO", Tone::Success)
-            } else {
-                ("INATTIVO", Tone::Neutral)
-            };
-            badge(ui, label, tone);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if ac_running { "Ferma" } else { "Avvia" };
-                if ui.add(Button::primary(label)).clicked() {
-                    toggle_ac = true;
-                }
-            });
-        });
-        ui.add_space(tokens::SPACE_2);
-        setting_row(ui, "Intervallo", Some("Da 5 a 5000 ms"), |ui| {
-            if number_input(ui, &mut ac_interval, 5..=5000, "ms", tokens::FIELD_W_MD) {
-                config_changed = true;
+    section(ui, "Clic automatico");
+    ui.horizontal(|ui| {
+        let (label, tone) = if ac_running {
+            ("Attivo", Tone::Success)
+        } else {
+            ("Inattivo", Tone::Neutral)
+        };
+        let _ = badge::status(ui, label, tone);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label = if ac_running { "Ferma" } else { "Avvia" };
+            if ui.add(Button::primary(label)).clicked() {
+                toggle_ac = true;
             }
         });
-        setting_row(ui, "Variazione casuale", None, |ui| {
-            if toggle(ui, &mut ac_randomize).changed() {
-                config_changed = true;
-            }
-        });
-        if ac_randomize {
-            setting_row(ui, "Variazione", Some("Da 0 a 1000 ms"), |ui| {
-                if number_input(ui, &mut ac_jitter, 0..=1000, "ms", tokens::FIELD_W_MD) {
-                    config_changed = true;
-                }
-            });
-        }
-        ui.add_space(tokens::SPACE_2);
-        text::hint(ui, "Pulsante premuto dall'autoclicker");
-        ui.add_space(tokens::SPACE_2);
-        let segmented = SegmentedControl::new(
-            "ac_button",
-            &AC_BUTTONS,
-            Some(ac_button),
-        )
-        .show(ui, &theme);
-        if segmented.changed {
-            if let Some(value) = segmented.selected {
-                ac_button = value;
-                config_changed = true;
-            }
+    });
+    ui.add_space(tokens::SPACE_2);
+    setting_row(ui, "Intervallo (5–5000 ms)", |ui| {
+        if number_input(ui, &mut ac_interval, 5..=5000, "ms", tokens::FIELD_W_MD) {
+            config_changed = true;
         }
     });
+    setting_row(ui, "Variazione casuale", |ui| {
+        if toggle(ui, &mut ac_randomize).changed() {
+            config_changed = true;
+        }
+    });
+    if ac_randomize {
+        setting_row(ui, "Variazione (0–1000 ms)", |ui| {
+            if number_input(ui, &mut ac_jitter, 0..=1000, "ms", tokens::FIELD_W_MD) {
+                config_changed = true;
+            }
+        });
+    }
+    ui.add_space(tokens::SPACE_3);
+    let _ = text::label(ui, "Pulsante");
+    ui.add_space(tokens::SPACE_2);
+    let segmented = SegmentedControl::new("ac_button", &AC_BUTTONS, Some(ac_button)).show(ui, &theme);
+    if segmented.changed {
+        if let Some(value) = segmented.selected {
+            ac_button = value;
+            config_changed = true;
+        }
+    }
 
     gap(ui);
     section(ui, "Macro");
-    card(ui, |ui| {
-        if macro_names.is_empty() {
-            text::hint(ui, "Nessuna macro registrata.");
-        } else {
-            let options: Vec<(usize, &str)> = macro_names
-                .iter()
-                .enumerate()
-                .map(|(index, name)| (index, name.as_str()))
-                .collect();
-            let active = macro_names
-                .iter()
-                .position(|name| name == &selected_macro)
-                .unwrap_or(0);
-            let select = Select::new("macro_select", &options, Some(active))
-                .width(ui.available_width())
-                .show(ui, &theme);
-            if select.changed {
-                if let Some(index) = select.selected {
-                    selected_macro = macro_names[index].clone();
-                    load_selected = Some(selected_macro.clone());
-                }
+    if macro_names.is_empty() {
+        let _ = text::hint(ui, "Nessuna macro registrata.");
+    } else {
+        let options: Vec<(usize, &str)> = macro_names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (index, name.as_str()))
+            .collect();
+        let active = macro_names
+            .iter()
+            .position(|name| name == &selected_macro)
+            .unwrap_or(0);
+        let select = Select::new("macro_select", &options, Some(active))
+            .width(ui.available_width())
+            .show(ui, &theme);
+        if select.changed {
+            if let Some(index) = select.selected {
+                selected_macro = macro_names[index].clone();
+                load_selected = Some(selected_macro.clone());
             }
         }
+    }
 
-        ui.add_space(tokens::SPACE_2);
-        ui.horizontal(|ui| {
-            if ui.add(Button::secondary("Salva")).clicked() {
-                save_clicked = true;
-            }
-            if ui
-                .add(Button::danger("Elimina").enabled(!selected_macro.is_empty()))
-                .clicked()
-            {
-                delete_clicked = true;
-            }
-        });
+    ui.add_space(tokens::SPACE_2);
+    ui.horizontal(|ui| {
+        if ui.add(Button::secondary("Salva")).clicked() {
+            save_clicked = true;
+        }
+        if ui
+            .add(Button::danger("Elimina").enabled(!selected_macro.is_empty()))
+            .clicked()
+        {
+            delete_clicked = true;
+        }
+    });
 
-        ui.add_space(tokens::SPACE_2);
-        setting_row(ui, "Registrazione", Some("Salva i tuoi click"), |ui| {
-            ui.horizontal(|ui| {
-                let label = if recording { "Ferma" } else { "Registra" };
-                if ui
-                    .add(Button::secondary(label).size(Size::Small))
-                    .clicked()
-                {
-                    record_clicked = true;
-                }
-                ui.add_space(tokens::SPACE_2);
-                toggle(ui, &mut capture_moves);
-            });
-        });
-        setting_row(ui, "Riproduzione", None, |ui| {
-            let label = if playing { "Ferma" } else { "Riproduci" };
-            if ui.add(Button::primary(label).size(Size::Small)).clicked() {
-                play_clicked = true;
-            }
-        });
-        setting_row(ui, "Loop infinito", None, |ui| {
-            toggle(ui, &mut infinite);
-        });
-        setting_row(ui, "Ripetizioni", None, |ui| {
-            number_input(ui, &mut loops, 1..=1000, "", tokens::FIELD_W_SM);
-        });
+    ui.add_space(tokens::SPACE_2);
+    setting_row(ui, "Registrazione", |ui| {
+        let label = if recording { "Ferma" } else { "Registra" };
+        if ui
+            .add(Button::secondary(label).size(Size::Small))
+            .clicked()
+        {
+            record_clicked = true;
+        }
+    });
+    setting_row(ui, "Registra spostamenti", |ui| {
+        let _ = toggle(ui, &mut capture_moves);
+    });
+    setting_row(ui, "Riproduzione", |ui| {
+        let label = if playing { "Ferma" } else { "Riproduci" };
+        if ui.add(Button::primary(label).size(Size::Small)).clicked() {
+            play_clicked = true;
+        }
+    });
+    setting_row(ui, "Ripetizione infinita", |ui| {
+        let _ = toggle(ui, &mut infinite);
+    });
+    setting_row_last(ui, "Ripetizioni", |ui| {
+        let _ = number_input(ui, &mut loops, 1..=1000, "", tokens::FIELD_W_SM);
     });
 
     gap(ui);
     section(ui, "Sequenza");
-    card(ui, |ui| {
-        if steps.is_empty() {
-            text::hint(ui, "Nessuna azione nella sequenza.");
-        } else {
-            egui::ScrollArea::vertical()
-                .max_height(tokens::STEP_LIST_H)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    for (index, step) in steps.iter().enumerate() {
-                        let step_type = step_type_text(step);
-                        let detail = step_detail_text(step);
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                text::label(ui, &step_type);
-                                text::hint(ui, &detail);
-                            });
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if icon_button(ui, Icon::X, "Rimuovi azione", false).clicked()
-                                    {
-                                        remove = Some(index);
-                                    }
-                                    let mut delay_ms = (step
-                                        .get("delay")
-                                        .and_then(Value::as_f64)
-                                        .unwrap_or(0.05)
-                                        * 1000.0)
-                                        .round() as i64;
-                                    if number_input(
-                                        ui,
-                                        &mut delay_ms,
-                                        1..=60000,
-                                        "ms",
-                                        tokens::FIELD_W_STEP,
-                                    ) {
-                                        delay_change =
-                                            Some((index, delay_ms as f64 / 1000.0));
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(tokens::SPACE_1);
-                    }
-                });
-        }
-
+    if steps.is_empty() {
+        let _ = text::hint(ui, "Nessuna azione nella sequenza.");
         ui.add_space(tokens::SPACE_2);
-        ui.horizontal(|ui| {
-            text::hint(ui, &format!("{} azioni", steps.len()));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(Button::ghost("Svuota sequenza").size(Size::Small))
-                    .clicked()
-                {
-                    clear = true;
+    } else {
+        egui::ScrollArea::vertical()
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+            .max_height(tokens::STEP_LIST_H)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for (index, step) in steps.iter().enumerate() {
+                    let step_type = step_type_text(step);
+                    let detail = step_detail_text(step);
+                    let mut delay_ms = (step
+                        .get("delay")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.05)
+                        * 1000.0)
+                        .round() as i64;
+                    let (removed, changed) = step_row(
+                        ui,
+                        &theme,
+                        index,
+                        &step_type,
+                        &detail,
+                        &mut delay_ms,
+                    );
+                    if removed {
+                        remove = Some(index);
+                    }
+                    if changed {
+                        delay_change = Some((index, delay_ms as f64 / 1000.0));
+                    }
+                    if index + 1 < steps.len() {
+                        hairline(ui);
+                    }
                 }
             });
+    }
+
+    ui.add_space(tokens::SPACE_2);
+    ui.horizontal(|ui| {
+        let _ = text::code(ui, &format!("{} azioni", steps.len()));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(
+                    Button::danger("Svuota sequenza")
+                        .size(Size::Small)
+                        .enabled(!steps.is_empty()),
+                )
+                .clicked()
+            {
+                clear = true;
+            }
         });
     });
 
@@ -265,10 +252,7 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     }
     if save_clicked {
         if app.steps.is_empty() {
-            app.toast = Some((
-                "Registra o inserisci almeno un'azione prima di salvare.".into(),
-                std::time::Instant::now(),
-            ));
+            app.toast = Some(("Sequenza vuota.".into(), std::time::Instant::now()));
         } else {
             app.modal = Some(Modal::SaveMacro(String::new()));
         }
@@ -292,4 +276,77 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     if clear {
         app.steps.clear();
     }
+}
+
+/// Riga di sequenza: indice mono, azione, dettaglio mono, ritardo e rimozione.
+fn step_row(
+    ui: &mut Ui,
+    theme: &Theme,
+    index: usize,
+    step_type: &str,
+    detail: &str,
+    delay_ms: &mut i64,
+) -> (bool, bool) {
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), tokens::REMAP_ROW_H),
+        Sense::hover(),
+    );
+    ui.painter().text(
+        egui::pos2(rect.left(), rect.center().y),
+        Align2::LEFT_CENTER,
+        format!("{:02}", index + 1),
+        theme::font_numeric(tokens::font::CAPTION_SIZE),
+        theme.text_muted,
+    );
+
+    let controls_w = tokens::ICON_BTN + tokens::FIELD_W_STEP + tokens::SPACE_2;
+    let text_left = rect.left() + tokens::SPACE_6 + tokens::SPACE_2;
+    let text_right = rect.right() - controls_w - tokens::SPACE_2;
+    let text_rect = Rect::from_min_max(
+        egui::pos2(text_left, rect.top()),
+        egui::pos2(text_right.max(text_left), rect.bottom()),
+    );
+    let mut text_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(text_rect)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    text_ui.set_clip_rect(text_rect);
+    text_ui.add_space(tokens::SPACE_2);
+    text_ui.add(
+        Label::new(
+            RichText::new(step_type)
+                .font(theme::font_label())
+                .color(theme.text_primary),
+        )
+        .truncate(),
+    );
+    text_ui.add(
+        Label::new(
+            RichText::new(detail)
+                .font(theme::font_mono(tokens::font::CAPTION_SIZE))
+                .color(theme.text_muted),
+        )
+        .truncate(),
+    );
+
+    let controls_rect = Rect::from_min_max(
+        egui::pos2(rect.right() - controls_w - tokens::SPACE_2, rect.top()),
+        egui::pos2(rect.right(), rect.bottom()),
+    );
+    let mut controls_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(controls_rect)
+            .layout(Layout::right_to_left(Align::Center)),
+    );
+    controls_ui.set_clip_rect(controls_rect);
+    let remove = icon_button(&mut controls_ui, Icon::X, "Rimuovi azione", false).clicked();
+    let changed = number_input(
+        &mut controls_ui,
+        delay_ms,
+        1..=60000,
+        "ms",
+        tokens::FIELD_W_STEP,
+    );
+    (remove, changed)
 }
