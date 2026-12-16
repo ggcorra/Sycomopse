@@ -55,23 +55,16 @@ pub fn mouse_canvas(
     let painter = ui.painter().with_clip_rect(area);
     let image = if let Some(photo) = photo {
         let (x0, y0, x1, y1) = photo.crop;
-        let x1 = x1.min(photo.width.saturating_sub(1));
-        let y1 = y1.min(photo.height.saturating_sub(1));
-        let crop_w = (x1.saturating_sub(x0) + 1).max(1) as f32;
-        let crop_h = (y1.saturating_sub(y0) + 1).max(1) as f32;
+        let x0 = x0.min(photo.width.saturating_sub(1));
+        let y0 = y0.min(photo.height.saturating_sub(1));
+        let x1 = x1.min(photo.width.saturating_sub(1)).max(x0);
+        let y1 = y1.min(photo.height.saturating_sub(1)).max(y0);
+        let crop_w = (x1 - x0 + 1).max(1) as f32;
+        let crop_h = (y1 - y0 + 1).max(1) as f32;
         let rect = fit_rect(area, crop_w, crop_h, 2.5);
-        let uv = Rect::from_min_max(
-            egui::pos2(
-                x0 as f32 / photo.width.max(1) as f32,
-                y0 as f32 / photo.height.max(1) as f32,
-            ),
-            egui::pos2(
-                (x1 + 1).min(photo.width) as f32 / photo.width.max(1) as f32,
-                (y1 + 1).min(photo.height) as f32 / photo.height.max(1) as f32,
-            ),
-        );
         let texture = photo_texture(ui.ctx(), photo);
-        painter.image(texture.id(), rect, uv, Color32::WHITE);
+        let full = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+        painter.image(texture.id(), rect, full, Color32::WHITE);
         rect
     } else {
         let (width, height) = image_size();
@@ -286,19 +279,101 @@ fn photo_texture(ctx: &egui::Context, photo: &MousePhoto) -> TextureHandle {
             return texture;
         }
     }
-    let image = egui::ColorImage::from_rgba_unmultiplied(
-        [photo.width, photo.height],
-        &photo.rgba,
-    );
+    let (width, height, rgba) = enhanced_photo(photo);
+    let image = egui::ColorImage::from_rgba_unmultiplied([width, height], &rgba);
+    // Mipmap: le foto grandi restano nitide quando il pannello le rimpicciolisce.
+    let options = TextureOptions {
+        magnification: egui::TextureFilter::Linear,
+        minification: egui::TextureFilter::Linear,
+        wrap_mode: egui::TextureWrapMode::ClampToEdge,
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+    };
     let texture = ctx.load_texture(
         format!("device_photo_{}", photo.filename),
         image,
-        TextureOptions::LINEAR,
+        options,
     );
     ctx.data_mut(|data| {
         data.insert_temp(id, (photo.filename.clone(), texture.clone()));
     });
     texture
+}
+
+/// Ritaglia il soggetto, lo porta a una risoluzione nitida (Lanczos3) e lo
+/// affina con una leggera maschera di contrasto. I bordi trasparenti restano
+/// puliti perché il ridimensionamento lavora su colori premoltiplicati.
+fn enhanced_photo(photo: &MousePhoto) -> (usize, usize, Vec<u8>) {
+    let (x0, y0, x1, y1) = photo.crop;
+    let x0 = x0.min(photo.width.saturating_sub(1));
+    let y0 = y0.min(photo.height.saturating_sub(1));
+    let x1 = x1.min(photo.width.saturating_sub(1)).max(x0);
+    let y1 = y1.min(photo.height.saturating_sub(1)).max(y0);
+    let cw = x1 - x0 + 1;
+    let ch = y1 - y0 + 1;
+    let mut cropped = Vec::with_capacity(cw * ch * 4);
+    for y in y0..=y1 {
+        let start = (y * photo.width + x0) * 4;
+        let end = (y * photo.width + x1 + 1) * 4;
+        if end <= photo.rgba.len() {
+            cropped.extend_from_slice(&photo.rgba[start..end]);
+        } else {
+            cropped.resize(cropped.len() + cw * 4, 0);
+        }
+    }
+    let Some(cropped) = image::RgbaImage::from_raw(cw as u32, ch as u32, cropped) else {
+        return (photo.width, photo.height, (*photo.rgba).clone());
+    };
+
+    let mut premul = image::RgbaImage::new(cw as u32, ch as u32);
+    for (x, y, pixel) in cropped.enumerate_pixels() {
+        let a = pixel[3] as u32;
+        let apply = |c: u8| ((c as u32 * a + 127) / 255) as u8;
+        premul.put_pixel(
+            x,
+            y,
+            image::Rgba([
+                apply(pixel[0]),
+                apply(pixel[1]),
+                apply(pixel[2]),
+                pixel[3],
+            ]),
+        );
+    }
+
+    let target_h = if ch < 1200 {
+        ((ch as f32 * 4.0).min(1200.0)).round() as usize
+    } else if ch > 1600 {
+        1600
+    } else {
+        ch
+    };
+    let resized = if target_h != ch {
+        let target_w = ((cw as f32 * target_h as f32 / ch as f32).round() as usize).max(1);
+        image::imageops::resize(
+            &premul,
+            target_w as u32,
+            target_h as u32,
+            image::imageops::FilterType::Lanczos3,
+        )
+    } else {
+        premul
+    };
+    let sharp = image::imageops::unsharpen(&resized, 1.1, 2);
+    let (w, h) = (sharp.width() as usize, sharp.height() as usize);
+    let mut rgba = sharp.into_raw();
+    for pixel in rgba.as_chunks_mut::<4>().0 {
+        let Some(div) = std::num::NonZeroU32::new(pixel[3] as u32) else {
+            pixel[0] = 0;
+            pixel[1] = 0;
+            pixel[2] = 0;
+            continue;
+        };
+        let a = div.get();
+        for c in &mut pixel[..3] {
+            *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;
+        }
+    }
+    (w, h, rgba)
 }
 
 fn image_size() -> (usize, usize) {

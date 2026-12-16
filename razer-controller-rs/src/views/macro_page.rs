@@ -167,39 +167,35 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
         let _ = text::hint(ui, "Nessuna azione nella sequenza.");
         ui.add_space(tokens::SPACE_2);
     } else {
-        egui::ScrollArea::vertical()
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-            .max_height(tokens::STEP_LIST_H)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for (index, step) in steps.iter().enumerate() {
-                    let step_type = step_type_text(step);
-                    let detail = step_detail_text(step);
-                    let mut delay_ms = (step
-                        .get("delay")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.05)
-                        * 1000.0)
-                        .round() as i64;
-                    let (removed, changed) = step_row(
-                        ui,
-                        &theme,
-                        index,
-                        &step_type,
-                        &detail,
-                        &mut delay_ms,
-                    );
-                    if removed {
-                        remove = Some(index);
-                    }
-                    if changed {
-                        delay_change = Some((index, delay_ms as f64 / 1000.0));
-                    }
-                    if index + 1 < steps.len() {
-                        hairline(ui);
-                    }
-                }
-            });
+        // La lista vive nello stesso scorrimento del pannello: uno
+        // ScrollArea annidato faceva sovrapporre la riga finale ai passi.
+        for (index, step) in steps.iter().enumerate() {
+            let step_type = step_type_text(step);
+            let detail = step_detail_text(step);
+            let mut delay_ms = (step
+                .get("delay")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.05)
+                * 1000.0)
+                .round() as i64;
+            let (removed, changed) = step_row(
+                ui,
+                &theme,
+                index,
+                &step_type,
+                &detail,
+                &mut delay_ms,
+            );
+            if removed {
+                remove = Some(index);
+            }
+            if changed {
+                delay_change = Some((index, delay_ms as f64 / 1000.0));
+            }
+            if index + 1 < steps.len() {
+                hairline(ui);
+            }
+        }
     }
 
     ui.add_space(tokens::SPACE_2);

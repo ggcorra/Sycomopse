@@ -151,7 +151,6 @@ pub const IMAGE_CENTER_Y: f32 = 0.47;
 pub const PANEL_FOOTER_H: f32 = 56.0;
 pub const SIDEBAR_FOOTER_H: f32 = 112.0;
 pub const REMAP_ROW_H: f32 = 52.0;
-pub const STEP_LIST_H: f32 = 240.0;
 pub const FIELD_W_SM: f32 = 72.0;
 pub const FIELD_W_STEP: f32 = 80.0;
 pub const FIELD_W_MD: f32 = 88.0;

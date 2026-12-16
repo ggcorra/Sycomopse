@@ -252,6 +252,46 @@ fn sample(texture: &Texture, u: f32, v: f32) -> [f32; 4] {
     out
 }
 
+/// Campiona la texture su tutta l'impronta del pixel (fino a 4×4 campioni):
+/// niente aliasing quando una foto grande viene mostrata più piccola.
+fn sample_footprint(
+    texture: &Texture,
+    u: f32,
+    v: f32,
+    du_dx: f32,
+    dv_dx: f32,
+    du_dy: f32,
+    dv_dy: f32,
+) -> [f32; 4] {
+    let texels_x = (du_dx * texture.w as f32).hypot(dv_dx * texture.h as f32);
+    let texels_y = (du_dy * texture.w as f32).hypot(dv_dy * texture.h as f32);
+    let footprint = texels_x.max(texels_y);
+    if footprint <= 1.0 {
+        return sample(texture, u, v);
+    }
+    let n = (footprint.ceil() as usize).clamp(2, 4);
+    let mut out = [0.0f32; 4];
+    for iy in 0..n {
+        let fy = (iy as f32 + 0.5) / n as f32 - 0.5;
+        for ix in 0..n {
+            let fx = (ix as f32 + 0.5) / n as f32 - 0.5;
+            let p = sample(
+                texture,
+                u + du_dx * fx + du_dy * fy,
+                v + dv_dx * fx + dv_dy * fy,
+            );
+            for c in 0..4 {
+                out[c] += p[c];
+            }
+        }
+    }
+    let inv = 1.0 / (n * n) as f32;
+    for c in &mut out {
+        *c *= inv;
+    }
+    out
+}
+
 fn rasterize(
     primitives: &[ClippedPrimitive],
     textures: &HashMap<TextureId, Texture>,
@@ -315,6 +355,12 @@ fn rasterize(
             ];
             let dw0_dx = (b.y - c.y) * inv;
             let dw1_dx = (c.y - a.y) * inv;
+            let dw0_dy = (c.x - b.x) * inv;
+            let dw1_dy = (a.x - c.x) * inv;
+            let du_dx = dw0_dx * (va.uv.x - vc.uv.x) + dw1_dx * (vb.uv.x - vc.uv.x);
+            let du_dy = dw0_dy * (va.uv.x - vc.uv.x) + dw1_dy * (vb.uv.x - vc.uv.x);
+            let dv_dx = dw0_dx * (va.uv.y - vc.uv.y) + dw1_dx * (vb.uv.y - vc.uv.y);
+            let dv_dy = dw0_dy * (va.uv.y - vc.uv.y) + dw1_dy * (vb.uv.y - vc.uv.y);
 
             for y in y_start..y_end {
                 let py = y as f32 + 0.5;
@@ -338,7 +384,9 @@ fn rasterize(
                         let v = w0 * va.uv.y + w1 * vb.uv.y + w2 * vc.uv.y;
                         let src = match texture {
                             Some(texture) => {
-                                let t = sample(texture, u, v);
+                                let t = sample_footprint(
+                                    texture, u, v, du_dx, dv_dx, du_dy, dv_dy,
+                                );
                                 [
                                     color[0] * t[0],
                                     color[1] * t[1],

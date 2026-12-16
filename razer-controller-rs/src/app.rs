@@ -46,6 +46,8 @@ pub enum DevEvent {
         charging: bool,
     },
     DpiApplied(i32),
+    /// DPI letto dal mouse (per esempio dopo il tasto DPI fisico).
+    DpiSynced(i32),
     DpiFailed(String),
     PollingApplied(i32),
     PollingFailed(String),
@@ -221,7 +223,8 @@ pub struct App {
     pub(crate) notify_enabled: bool,
     pub(crate) notify_threshold: i64,
     pub(crate) low_battery_notified: bool,
-    last_battery_poll: Instant,
+    last_status_poll: Instant,
+    was_focused: bool,
 
     pub(crate) modal: Option<Modal>,
     tx: AppSender,
@@ -341,7 +344,8 @@ impl App {
             notify_enabled,
             notify_threshold,
             low_battery_notified: false,
-            last_battery_poll: Instant::now(),
+            last_status_poll: Instant::now(),
+            was_focused: true,
 
             modal: None,
             tx,
@@ -429,6 +433,22 @@ impl App {
                     if self.device_connected {
                         self.dpi_status = format!("{value} DPI");
                         self.dpi_status_ok = true;
+                    }
+                }
+                DevEvent::DpiSynced(value) => {
+                    if !self.device_connected || self.pending_dpi.is_some() || value <= 0 {
+                        continue;
+                    }
+                    let min = self.dpi_min.max(1);
+                    let max = self.dpi_max.max(min);
+                    let value = value.clamp(min, max);
+                    if self.device_dpi != Some(value) || self.dpi != value {
+                        self.dpi = value;
+                        self.dpi_slider = value.min(10000);
+                        self.device_dpi = Some(value);
+                        self.dpi_status = format!("{value} DPI");
+                        self.dpi_status_ok = true;
+                        self.settings.update_active_profile("dpi", json!(value));
                     }
                 }
                 DevEvent::DpiFailed(message) => {
@@ -536,9 +556,26 @@ impl App {
         let _ = self.dev_tx.send(DevCmd::Battery);
     }
 
-    fn tick_battery(&mut self) {
-        if self.last_battery_poll.elapsed() >= Duration::from_secs(30) {
-            self.last_battery_poll = Instant::now();
+    /// Rilegge lo stato dal mouse: ogni 2 s con la finestra attiva, ogni 30 s
+    /// in background. Serve anche a vedere il DPI cambiato dal tasto fisico.
+    fn tick_status(&mut self, ctx: &egui::Context) {
+        let focused = ctx.input(|input| input.focused);
+        let gained = focused && !self.was_focused;
+        self.was_focused = focused;
+        let interval = if focused {
+            Duration::from_secs(2)
+        } else {
+            Duration::from_secs(30)
+        };
+        if gained || self.last_status_poll.elapsed() >= interval {
+            if self.pending_dpi.is_some()
+                || self.recording
+                || self.playing
+                || self.ac_running
+            {
+                return;
+            }
+            self.last_status_poll = Instant::now();
             self.poll_battery_hardware();
         }
     }
@@ -982,7 +1019,7 @@ impl eframe::App for App {
 
         self.drain_device_events();
         self.drain_app_events();
-        self.tick_battery();
+        self.tick_status(ctx);
         self.tick_pending_dpi();
         self.refresh_ac_state();
         self.shortcuts(ctx);
@@ -1157,13 +1194,17 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                 }
                 if device.is_connected {
                     match device.refresh_status() {
-                        Ok(info) if info.polling_rate > 0 => {
-                            let _ = tx.send(DevEvent::PollingApplied(info.polling_rate));
-                        }
-                        Ok(_) => {
-                            let _ = tx.send(DevEvent::PollingFailed(
-                                "Non disponibile".into(),
-                            ));
+                        Ok(info) => {
+                            if info.dpi > 0 {
+                                let _ = tx.send(DevEvent::DpiSynced(info.dpi));
+                            }
+                            if info.polling_rate > 0 {
+                                let _ = tx.send(DevEvent::PollingApplied(info.polling_rate));
+                            } else {
+                                let _ = tx.send(DevEvent::PollingFailed(
+                                    "Non disponibile".into(),
+                                ));
+                            }
                         }
                         Err(_) => {
                             let _ = tx.send(DevEvent::PollingFailed(
@@ -1187,6 +1228,9 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                 }
                 if device.is_connected {
                     if let Ok(info) = device.refresh_status() {
+                        if info.dpi > 0 {
+                            let _ = tx.send(DevEvent::DpiSynced(info.dpi));
+                        }
                         if let Some(level) = info.battery_percent {
                             let _ = tx.send(DevEvent::Battery {
                                 level,
