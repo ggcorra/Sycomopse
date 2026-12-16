@@ -244,6 +244,7 @@ impl Device {
                     if info.dpi_max < info.dpi_min {
                         info.dpi_max = info.dpi_min;
                     }
+                    apply_known_dpi_limits(&mut info);
                     info.battery_percent = status
                         .get("batteryPercent")
                         .and_then(Value::as_f64)
@@ -331,6 +332,7 @@ impl Device {
         {
             info.polling_rate = value;
         }
+        apply_known_dpi_limits(&mut info);
         self.info = Some(info.clone());
         Ok(info)
     }
@@ -366,5 +368,76 @@ impl Device {
 
     pub fn set_polling_rate(&mut self, rate_hz: u32) -> Result<i32, DeviceError> {
         self.write("pollingRate", rate_hz as i64).map(|v| v as i32)
+    }
+}
+
+/// Limiti DPI ufficiali dei modelli supportati.
+///
+/// Il bridge OpenMouse usa valori di riserva (100–30000, passo 50) per i
+/// modelli il cui driver non espone un editor DPI: qui li riallineiamo alle
+/// specifiche del produttore.
+fn apply_known_dpi_limits(info: &mut DeviceInfo) {
+    let limits = match (info.vendor_id, info.product_id) {
+        (0x1532, 0x00c0 | 0x00c1) => Some((100, 35000, 50)),
+        (0x046d, 0xc095 | 0xc099) => Some((100, 25600, 50)),
+        (0x373e, 0x001c..=0x001e) => Some((50, 30000, 50)),
+        (0x3367, 0x1966) => Some((50, 26000, 50)),
+        (0x36a7, 0xa880 | 0xa881) => Some((50, 30000, 50)),
+        (0x37d7, 0x0001) => Some((50, 26000, 50)),
+        (0x1038, 0x1830 | 0x1872) => Some((100, 18000, 100)),
+        _ => None,
+    };
+    if let Some((min, max, step)) = limits {
+        info.dpi_min = min;
+        info.dpi_max = max;
+        info.dpi_step = step;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn info(vendor_id: u16, product_id: u16) -> DeviceInfo {
+        DeviceInfo {
+            vendor_id,
+            product_id,
+            ..DeviceInfo::default()
+        }
+    }
+
+    #[test]
+    fn known_models_get_official_dpi_limits() {
+        let cases = [
+            (0x1532, 0x00c0, (100, 35000, 50)),
+            (0x1532, 0x00c1, (100, 35000, 50)),
+            (0x046d, 0xc095, (100, 25600, 50)),
+            (0x046d, 0xc099, (100, 25600, 50)),
+            (0x373e, 0x001c, (50, 30000, 50)),
+            (0x373e, 0x001d, (50, 30000, 50)),
+            (0x373e, 0x001e, (50, 30000, 50)),
+            (0x3367, 0x1966, (50, 26000, 50)),
+            (0x36a7, 0xa880, (50, 30000, 50)),
+            (0x36a7, 0xa881, (50, 30000, 50)),
+            (0x37d7, 0x0001, (50, 26000, 50)),
+            (0x1038, 0x1830, (100, 18000, 100)),
+            (0x1038, 0x1872, (100, 18000, 100)),
+        ];
+        for (vendor_id, product_id, expected) in cases {
+            let mut device = info(vendor_id, product_id);
+            apply_known_dpi_limits(&mut device);
+            assert_eq!(
+                (device.dpi_min, device.dpi_max, device.dpi_step),
+                expected,
+                "{vendor_id:04x}:{product_id:04x}"
+            );
+        }
+
+        let mut unknown = info(0x1234, 0x5678);
+        apply_known_dpi_limits(&mut unknown);
+        assert_eq!(
+            (unknown.dpi_min, unknown.dpi_max, unknown.dpi_step),
+            (100, 30000, 50)
+        );
     }
 }

@@ -78,8 +78,8 @@ const G502_BUTTONS: &[Hotspot] = &[
     btn("button_left", "Pulsante sinistro (G1)", 0.35, 0.29),
     btn("button_right", "Pulsante destro (G2)", 0.80, 0.28),
     btn("button_middle", "Rotellina (G3)", 0.573, 0.255),
-    btn("button_x1", "Laterale indietro (G4)", 0.118, 0.57),
-    btn("button_x2", "Laterale avanti (G5)", 0.13, 0.505),
+    btn("button_x1", "Laterale indietro (G4)", 0.127, 0.525),
+    btn("button_x2", "Laterale avanti (G5)", 0.113, 0.465),
 ];
 const G502_FIXED: &[FixedButton] = &[
     fixed("G8 · DPI su", 0.21, 0.185),
@@ -151,21 +151,21 @@ const RIVAL3_FIXED: &[FixedButton] = &[unmarked("Tasto CPI · sotto la rotellina
 
 const LAYOUTS: &[MouseLayout] = &[
     MouseLayout {
-        ids: &["1532:00c0"],
+        ids: &["1532:00c0", "1532:00c1"],
         names: &["viper v3 pro"],
         buttons: VIPER_BUTTONS,
         fixed: VIPER_FIXED,
         info: (0.50, 0.50),
     },
     MouseLayout {
-        ids: &["046d:c095"],
+        ids: &["046d:c095", "046d:c099"],
         names: &["g502 x"],
         buttons: G502_BUTTONS,
         fixed: G502_FIXED,
         info: (0.50, 0.58),
     },
     MouseLayout {
-        ids: &["373e:001c"],
+        ids: &["373e:001c", "373e:001d", "373e:001e"],
         names: &["maya x"],
         buttons: MAYA_BUTTONS,
         fixed: MAYA_FIXED,
@@ -176,10 +176,10 @@ const LAYOUTS: &[MouseLayout] = &[
         names: &["xm2 8k"],
         buttons: XM2_BUTTONS,
         fixed: XM2_FIXED,
-        info: (0.50, 0.56),
+        info: (0.50, 0.68),
     },
     MouseLayout {
-        ids: &["36a7:a880"],
+        ids: &["36a7:a880", "36a7:a881"],
         names: &["beast x max", "beast max"],
         buttons: WLMOUSE_BUTTONS,
         fixed: &[],
@@ -193,7 +193,7 @@ const LAYOUTS: &[MouseLayout] = &[
         info: (0.50, 0.50),
     },
     MouseLayout {
-        ids: &["1038:1830"],
+        ids: &["1038:1830", "1038:1872"],
         names: &["rival 3 wireless", "rival 3"],
         buttons: RIVAL3_BUTTONS,
         fixed: RIVAL3_FIXED,
@@ -260,9 +260,21 @@ mod tests {
 
     #[test]
     fn matches_device_by_id_or_name() {
-        assert_eq!(for_device("1532:00c0", "Mouse").ids, &["1532:00c0"]);
-        assert_eq!(for_device("", "Logitech G502 X Plus").ids, &["046d:c095"]);
-        assert_eq!(for_device("373E:001C", "MAYA X").ids, &["373e:001c"]);
+        assert_eq!(
+            for_device("1532:00c1", "Mouse").ids,
+            &["1532:00c0", "1532:00c1"]
+        );
+        assert_eq!(
+            for_device("", "Logitech G502 X Plus").ids,
+            &["046d:c095", "046d:c099"]
+        );
+        assert_eq!(
+            for_device("373E:001E", "MAYA X").ids,
+            &["373e:001c", "373e:001d", "373e:001e"]
+        );
+        assert_eq!(for_device("373e:001d", "Mouse").ids[0], "373e:001c");
+        assert_eq!(for_device("36a7:a881", "Mouse").ids[0], "36a7:a880");
+        assert_eq!(for_device("1038:1872", "Mouse").ids[0], "1038:1830");
         assert!(std::ptr::eq(
             for_device("0000:0000", "Mouse sconosciuto"),
             &FALLBACK
