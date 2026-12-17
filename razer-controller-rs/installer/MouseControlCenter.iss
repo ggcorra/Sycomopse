@@ -51,7 +51,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{localappdata}\MouseControlCenter"
-Type: filesandordirs; Name: "{appdata}\RazerViperController"
+Type: filesandordirs; Name: "{userappdata}\RazerViperController"
 Type: filesandordirs; Name: "{localappdata}\Programs\RazerController"
 Type: files; Name: "{userprograms}\Razer Viper V3 Controller.lnk"
 Type: files; Name: "{userdesktop}\Razer Viper V3 Controller.lnk"
