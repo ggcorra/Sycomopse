@@ -1,6 +1,6 @@
 {
     "theme": "dark",
-    "active_profile": "minecraft",
+    "active_profile": "Gaming",
     "profiles": {
         "Gaming": {
             "dpi": 800,
@@ -79,44 +79,6 @@
                 "button_dpi": {
                     "type": "dpi_cycle",
                     "action": "cycle"
-                }
-            }
-        },
-        "minecraft": {
-            "dpi": 800,
-            "dpi_stages": [
-                400,
-                800,
-                1600,
-                3200,
-                6400
-            ],
-            "polling_rate": 1000,
-            "remapping": {
-                "button_dpi": {
-                    "type": "default"
-                },
-                "button_left": {
-                    "action": "left_click",
-                    "type": "default"
-                },
-                "button_middle": {
-                    "action": "middle_click",
-                    "type": "default"
-                },
-                "button_right": {
-                    "action": "right_click",
-                    "type": "default"
-                },
-                "button_x1": {
-                    "interval_ms": 80,
-                    "target_button": "right",
-                    "type": "rapid_fire"
-                },
-                "button_x2": {
-                    "interval_ms": 80,
-                    "target_button": "left",
-                    "type": "rapid_fire"
                 }
             }
         }

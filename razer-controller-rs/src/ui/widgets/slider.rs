@@ -17,6 +17,7 @@ pub struct Slider<'a> {
     default_value: i32,
     unit: &'a str,
     enabled: bool,
+    ticks: bool,
 }
 
 pub struct SliderResponse {
@@ -36,6 +37,7 @@ impl<'a> Slider<'a> {
             default_value: value.clamp(min, max),
             unit: "",
             enabled: true,
+            ticks: false,
         }
     }
 
@@ -61,6 +63,12 @@ impl<'a> Slider<'a> {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Mostra una tacca per ogni valore del passo.
+    pub fn ticks(mut self, ticks: bool) -> Self {
+        self.ticks = ticks;
         self
     }
 
@@ -165,6 +173,31 @@ impl<'a> Slider<'a> {
         let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
         painter.rect_filled(filled, CornerRadius::ZERO, fill_color);
 
+        if self.ticks {
+            let tick_half = tokens::SPACE_1 + 1.0;
+            let mut tick = self.min;
+            let mut count = 0;
+            while tick <= self.max && count < 64 {
+                let tick_fraction =
+                    ((tick - self.min) as f32 / span as f32).clamp(0.0, 1.0);
+                let x = track.left() + track.width() * tick_fraction;
+                let color = if x <= knob_x {
+                    theme.text_on_accent
+                } else {
+                    theme.text_muted
+                };
+                painter.line_segment(
+                    [
+                        egui::pos2(x, track.center().y - tick_half),
+                        egui::pos2(x, track.center().y + tick_half),
+                    ],
+                    Stroke::new(tokens::BORDER_W, color),
+                );
+                tick += self.step.max(1);
+                count += 1;
+            }
+        }
+
         let thumb = Rect::from_center_size(
             egui::pos2(knob_x, track.center().y),
             Vec2::new(tokens::SLIDER_THUMB_W, tokens::SLIDER_THUMB_H),
@@ -185,8 +218,16 @@ impl<'a> Slider<'a> {
         }
 
         let font = theme::font_mono(tokens::font::OVERLINE_SIZE);
-        let min_text = format!("{} {}", self.min, self.unit);
-        let max_text = format!("{} {}", self.max, self.unit);
+        let min_text = if self.unit.is_empty() {
+            self.min.to_string()
+        } else {
+            format!("{} {}", self.min, self.unit)
+        };
+        let max_text = if self.unit.is_empty() {
+            self.max.to_string()
+        } else {
+            format!("{} {}", self.max, self.unit)
+        };
         painter.text(
             egui::pos2(rect.left(), rect.bottom() - tokens::SPACE_1),
             Align2::LEFT_BOTTOM,

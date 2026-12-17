@@ -18,7 +18,7 @@ tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto razer-viper-controller 2.2.1
+├── Cargo.toml                  # Pacchetto razer-viper-controller 2.2.2
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/

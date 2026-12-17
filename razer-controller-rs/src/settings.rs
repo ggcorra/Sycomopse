@@ -118,9 +118,53 @@ pub struct Settings {
     pub data: Value,
 }
 
+/// Rimuove il vecchio profilo "minecraft" dalle impostazioni salvate.
+fn remove_minecraft_profile(data: &mut Value) -> bool {
+    let mut removed = false;
+    if let Some(profiles) = data.get_mut("profiles").and_then(Value::as_object_mut) {
+        let keys: Vec<String> = profiles
+            .keys()
+            .filter(|name| name.eq_ignore_ascii_case("minecraft"))
+            .cloned()
+            .collect();
+        for key in keys {
+            profiles.remove(&key);
+            removed = true;
+        }
+    }
+    if !removed {
+        return false;
+    }
+    if data
+        .get("profiles")
+        .and_then(Value::as_object)
+        .map(|profiles| profiles.is_empty())
+        .unwrap_or(true)
+    {
+        data["profiles"] = defaults()["profiles"].clone();
+    }
+    let active = data
+        .get("active_profile")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if data["profiles"].get(active.as_str()).is_none() {
+        let next = if data["profiles"].get("Gaming").is_some() {
+            "Gaming".to_string()
+        } else {
+            data["profiles"]
+                .as_object()
+                .and_then(|profiles| profiles.keys().next().cloned())
+                .unwrap_or_else(|| "Gaming".to_string())
+        };
+        data["active_profile"] = json!(next);
+    }
+    true
+}
+
 impl Settings {
     pub fn load(path: PathBuf) -> Self {
-        let data = match fs::read_to_string(&path) {
+        let mut data = match fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(loaded) => {
                     let mut base = defaults();
@@ -135,8 +179,9 @@ impl Settings {
             Err(_) => defaults(),
         };
 
+        let cleaned = remove_minecraft_profile(&mut data);
         let settings = Settings { path, data };
-        if !settings.path.exists() {
+        if !settings.path.exists() || cleaned {
             settings.save();
         }
         settings
@@ -324,5 +369,39 @@ impl Settings {
             .and_then(Value::as_str)
             .unwrap_or(fallback)
             .to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_minecraft_profile_on_load() {
+        let path = std::env::temp_dir().join(format!(
+            "mcc_settings_minecraft_{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        fs::write(
+            &path,
+            r#"{"active_profile":"minecraft","profiles":{"minecraft":{"dpi":800},"Gaming":{"dpi":1600}}}"#,
+        )
+        .unwrap();
+
+        let settings = Settings::load(path.clone());
+        assert!(!settings
+            .profile_names()
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("minecraft")));
+        assert_eq!(settings.active_profile_name(), "Gaming");
+
+        let reloaded = Settings::load(path.clone());
+        assert!(!reloaded
+            .profile_names()
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case("minecraft")));
+        assert_eq!(reloaded.active_profile_name(), "Gaming");
+        let _ = fs::remove_file(&path);
     }
 }

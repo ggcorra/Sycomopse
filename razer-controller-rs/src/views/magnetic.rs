@@ -9,13 +9,15 @@ use crate::device::{AnalogButton, AnalogTuning, FinalmouseTmr};
 use crate::ui::theme::{tokens, Theme};
 use crate::ui::widgets::{
     card::readout_frame,
+    foundation::hairline,
     input::{decimal_input, number_input},
     segmented::SegmentedControl,
     setting_row::{setting_row, setting_row_last},
+    slider::Slider,
     text,
 };
 use crate::views::common::{gap, section, status};
-use eframe::egui::Ui;
+use eframe::egui::{Align, Layout, Ui};
 
 const BUTTON_NAMES: [&str; 2] = ["Pulsante sinistro", "Pulsante destro"];
 const TMR_MODES: [(i32, &str); 2] = [(0, "Meccanico"), (1, "TMR analogico")];
@@ -38,7 +40,7 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
 }
 
 /// Logitech HITS: punto di attuazione, rapid trigger e durezza del click.
-fn hits_panel(app: &mut App, ui: &mut Ui, _theme: &Theme, tuning: &AnalogTuning) {
+fn hits_panel(app: &mut App, ui: &mut Ui, theme: &Theme, tuning: &AnalogTuning) {
     let _ = text::hint(
         ui,
         "Tasti a effetto Hall (HITS). Ogni modifica viene inviata al mouse e salvata nel suo profilo.",
@@ -53,64 +55,69 @@ fn hits_panel(app: &mut App, ui: &mut Ui, _theme: &Theme, tuning: &AnalogTuning)
         let mut state = *button;
         let mut changed = false;
         readout_frame(ui, |ui| {
-            setting_row(
+            let actuation_id = format!("hits_actuation_{index}");
+            hits_slider(
                 ui,
-                &format!("Punto di attuazione (1–{})", tuning.max_actuation),
-                |ui| {
-                    let mut value = state.actuation as i64;
-                    if number_input(
-                        ui,
-                        &mut value,
-                        1..=tuning.max_actuation as i64,
-                        "",
-                        tokens::FIELD_W_SM,
-                    ) {
-                        state.actuation = value as i32;
-                        changed = true;
-                    }
-                },
+                theme,
+                &actuation_id,
+                "Punto di attuazione",
+                &mut state.actuation,
+                1,
+                tuning.max_actuation,
+                &mut changed,
+                false,
             );
-            let rapid_trigger_row = |ui: &mut Ui, state: &mut AnalogButton, changed: &mut bool| {
-                let mut value = if state.rapid_trigger_enabled {
-                    state.rapid_trigger as i64
-                } else {
-                    0
-                };
-                if number_input(
-                    ui,
-                    &mut value,
-                    0..=tuning.max_rapid_trigger as i64,
-                    "",
-                    tokens::FIELD_W_SM,
-                ) {
-                    state.rapid_trigger_enabled = value > 0;
-                    if value > 0 {
-                        state.rapid_trigger = value as i32;
-                    }
-                    *changed = true;
-                }
-            };
-            if tuning.max_haptics > 0 {
-                setting_row(ui, "Rapid trigger (0 = spento)", |ui| {
-                    rapid_trigger_row(ui, &mut state, &mut changed);
-                });
-                setting_row_last(ui, "Durezza click (aptica)", |ui| {
-                    let mut value = state.haptics as i64;
-                    if number_input(
-                        ui,
-                        &mut value,
-                        0..=tuning.max_haptics as i64,
-                        "",
-                        tokens::FIELD_W_SM,
-                    ) {
-                        state.haptics = value as i32;
-                        changed = true;
-                    }
-                });
+
+            let mut rapid_trigger = if state.rapid_trigger_enabled {
+                state.rapid_trigger
             } else {
-                setting_row_last(ui, "Rapid trigger (0 = spento)", |ui| {
-                    rapid_trigger_row(ui, &mut state, &mut changed);
-                });
+                0
+            };
+            let mut rapid_trigger_changed = false;
+            let rapid_trigger_id = format!("hits_rapid_trigger_{index}");
+            if tuning.max_haptics > 0 {
+                hits_slider(
+                    ui,
+                    theme,
+                    &rapid_trigger_id,
+                    "Rapid trigger (0 = spento)",
+                    &mut rapid_trigger,
+                    0,
+                    tuning.max_rapid_trigger,
+                    &mut rapid_trigger_changed,
+                    false,
+                );
+                let haptics_id = format!("hits_haptics_{index}");
+                hits_slider(
+                    ui,
+                    theme,
+                    &haptics_id,
+                    "Durezza click (aptica)",
+                    &mut state.haptics,
+                    0,
+                    tuning.max_haptics,
+                    &mut changed,
+                    true,
+                );
+            } else {
+                hits_slider(
+                    ui,
+                    theme,
+                    &rapid_trigger_id,
+                    "Rapid trigger (0 = spento)",
+                    &mut rapid_trigger,
+                    0,
+                    tuning.max_rapid_trigger,
+                    &mut rapid_trigger_changed,
+                    true,
+                );
+            }
+            if rapid_trigger_changed {
+                state.rapid_trigger_enabled = rapid_trigger > 0;
+                if rapid_trigger > 0 {
+                    state.rapid_trigger = rapid_trigger;
+                }
+                changed = true;
             }
         });
         let _ = text::hint(
@@ -124,6 +131,41 @@ fn hits_panel(app: &mut App, ui: &mut Ui, _theme: &Theme, tuning: &AnalogTuning)
             app.set_analog_button(index, state);
         }
         gap(ui);
+    }
+}
+
+/// Slider con tacche per ogni livello, valore corrente e minimo/massimo.
+#[allow(clippy::too_many_arguments)]
+fn hits_slider(
+    ui: &mut Ui,
+    theme: &Theme,
+    id: &str,
+    label: &str,
+    value: &mut i32,
+    min: i32,
+    max: i32,
+    changed: &mut bool,
+    last: bool,
+) {
+    ui.horizontal(|ui| {
+        let _ = text::label(ui, label);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let _ = text::data(ui, &format!("{} / {}", *value, max));
+        });
+    });
+    ui.add_space(tokens::SPACE_1);
+    let response = Slider::new(id, *value, min, max)
+        .step(1)
+        .ticks(true)
+        .show(ui, theme);
+    if response.changed {
+        *value = response.value;
+        *changed = true;
+    }
+    if !last {
+        ui.add_space(tokens::SPACE_2);
+        hairline(ui);
+        ui.add_space(tokens::SPACE_2);
     }
 }
 

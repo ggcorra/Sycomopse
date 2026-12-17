@@ -3,7 +3,7 @@
 ; Compilare con Inno Setup 6: ISCC.exe MouseControlCenter.iss
 
 #define MyAppName "Mouse Control Center"
-#define MyAppVersion "2.2.1"
+#define MyAppVersion "2.2.2"
 #define MyAppExeName "razer-viper-controller.exe"
 
 [Setup]
@@ -12,7 +12,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=ggcorra
-VersionInfoVersion=2.2.1.0
+VersionInfoVersion=2.2.2.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=Installazione di {#MyAppName}
 DefaultDirName={localappdata}\Programs\MouseControlCenter
