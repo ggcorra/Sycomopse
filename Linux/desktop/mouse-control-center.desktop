@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Controllo mouse
+Name[en]=Mouse Control Center
+Comment=Configura mouse, DPI, polling, tasti e macro
+Comment[en]=Configure mouse, DPI, polling, buttons and macros
+Exec="@BIN@"
+Icon=mouse-control-center
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+StartupNotify=true
+StartupWMClass=mouse-control-center

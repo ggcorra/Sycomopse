@@ -69,7 +69,18 @@ export interface WritableLogitechClient {
   setPollingRate(pollingRateHz: number): Promise<number>;
   setLiftOffDistance(liftOffDistance: LiftOffDistance): Promise<LiftOffDistance>;
   setGamingSurfaceMode(mode: GamingSurfaceMode): Promise<GamingSurfaceMode>;
+  setAnalogButtonTuning(button: number, tuning: AnalogButtonTuning): Promise<void>;
+  persistAnalogButtonTuning(buttons: AnalogStoredButton[]): Promise<void>;
 }
+
+export interface AnalogButtonTuning {
+  actuation: number;
+  rapidTrigger: number;
+  haptics: number;
+  rapidTriggerEnabled?: boolean;
+}
+
+export type AnalogStoredButton = AnalogButtonTuning & { button: number };
 
 const Client = LogitechHidppClient as unknown as new (device: HIDDevice) => WritableLogitechClient;
 
@@ -141,3 +152,19 @@ export const setLiftOffDistance = (info: HidInterfaceInfo, liftOffDistance: Lift
 
 export const setGamingSurfaceMode = (info: HidInterfaceInfo, mode: GamingSurfaceMode): Promise<GamingSurfaceMode> =>
   withClient(info, "setGamingSurfaceMode", (client) => client.setGamingSurfaceMode(mode));
+
+/**
+ * Writes one HITS button's tuning live, then stores every button in the
+ * running onboard profile so the setting survives a power cycle.
+ */
+export const setAnalogButtonTuning = (
+  info: HidInterfaceInfo,
+  button: number,
+  tuning: AnalogButtonTuning,
+  buttons: AnalogStoredButton[],
+): Promise<AnalogButtonTuning> =>
+  withClient(info, "setAnalogButtonTuning", async (client) => {
+    await client.setAnalogButtonTuning(button, tuning);
+    await client.persistAnalogButtonTuning(buttons);
+    return tuning;
+  });

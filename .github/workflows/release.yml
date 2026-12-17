@@ -59,17 +59,18 @@ jobs:
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
+          tag_name: v2.2.0
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.1.0
+          name: Mouse Control Center 2.2.0
           body: |
-            App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
+            App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.1.0
-            - Driver OpenMouse: supporto ai mouse registrati in `@openmouse/protocol`
-            - Foto del modello scaricata da `img.openmouse.app` e salvata in cache
-            - Valori di DPI, frequenze di polling e batteria letti dal mouse
-            - Installer Windows per utente corrente, senza permessi di amministratore
+            ## Novità della 2.2.0
+            - Tasti magnetici Logitech PRO X2/PRO X3 SUPERSTRIKE (HITS): punto di attuazione, rapid trigger e durezza click/aptica per ogni tasto
+            - Tasti magnetici Finalmouse Starlight X (TMR): modo meccanico o TMR analogico, punto di attuazione in mm e rapid trigger in µm
+            - Nuova pagina "Tasti magnetici", visibile solo con i mouse che la supportano
+            - Foto ad alta risoluzione e layout dei tasti per Superstrike e Starlight X
+            - Driver OpenMouse con supporto ai comandi dei tasti magnetici
 
             ## Download
             - **Mouse-Control-Center-Setup.exe**: installer per Windows 10/11 a 64 bit. Installa l'app in `%LOCALAPPDATA%\Programs\MouseControlCenter`, crea il collegamento nel menu Start e include il disinstallatore.

@@ -25,6 +25,7 @@ pub enum Icon {
     Check,
     Pencil,
     Mouse,
+    Magnet,
 }
 
 /// Icona per il livello di batteria (0-100) e lo stato di ricarica.
@@ -161,6 +162,21 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.rect(7.0, 2.0, 10.0, 20.0);
             pen.line((12.0, 2.0), (12.0, 9.0));
             pen.rect(10.5, 11.0, 3.0, 5.0);
+        }
+        Icon::Magnet => {
+            pen.poly(&[
+                (6.0, 4.0),
+                (6.0, 12.0),
+                (7.5, 16.0),
+                (12.0, 18.5),
+                (16.5, 16.0),
+                (18.0, 12.0),
+                (18.0, 4.0),
+            ]);
+            pen.line((6.0, 4.0), (9.5, 4.0));
+            pen.line((14.5, 4.0), (18.0, 4.0));
+            pen.line((6.0, 8.5), (9.5, 8.5));
+            pen.line((14.5, 8.5), (18.0, 8.5));
         }
     }
 }

@@ -8,13 +8,17 @@ Scritta in Rust con GUI `egui`/`eframe`; i driver dei mouse vengono dal bundle
 JavaScript di `@openmouse/protocol` eseguito in QuickJS, con trasporto HID
 tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
+> **Versione Linux:** la cartella [`Linux/`](Linux/README.md) contiene la versione
+> per Linux (X11 e Wayland) con HID OpenMouse, rimappatura tasti evdev/uinput,
+> macro e script di installazione.
+
 ---
 
 ## Struttura del progetto
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto razer-viper-controller 2.0.0
+├── Cargo.toml                  # Pacchetto razer-viper-controller 2.2.0
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -134,9 +138,11 @@ Se la foto o la rete non sono disponibili, resta la sagoma generica.
 Su Windows il trasporto HID e' `openmouse-hid`; su Linux/macOS l'app parte in
 sola lettura dell'interfaccia senza comunicazione HID.
 
-Scrittura hardware disponibile: **DPI** e **frequenza di polling** (i valori
-supportati dipendono dal driver del modello). Batteria e stato vengono letti
-dal driver se il mouse li riporta.
+Scrittura hardware disponibile: **DPI**, **frequenza di polling** e **tasti
+magnetici** (punto di attuazione, rapid trigger e durezza click per i mouse
+Logitech HITS e Finalmouse Starlight X TMR; i valori supportati dipendono dal
+driver del modello). Batteria e stato vengono letti dal driver se il mouse li
+riporta.
 
 ---
 

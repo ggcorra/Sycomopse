@@ -8,6 +8,7 @@
 //! `SHOTS_DIR=/cartella cargo test shots::render_simulated_brands -- --ignored --nocapture`
 
 use crate::app::{App, Page};
+use crate::device::{AnalogButton, AnalogTuning, FinalmouseTmr};
 use crate::settings::Settings;
 use crate::ui::canvas::MousePhoto;
 use crate::ui::{shell, theme};
@@ -567,6 +568,118 @@ fn render_simulated_brands() {
     );
     let mut app = build_app(settings_path, wlmouse, wlmouse_photo, Page::Macro);
     save(&mut app, 1600.0, 1000.0, false, "12-wlmouse-macro.png");
+
+    let _ = std::fs::remove_file(settings_path);
+    assert!(out_dir.is_dir());
+}
+
+/// Screenshot della pagina Tasti magnetici: Logitech HITS e Finalmouse TMR.
+#[test]
+#[ignore = "genera screenshot: SHOTS_DIR=/cartella cargo test shots::render_magnetic_pages -- --ignored --nocapture"]
+fn render_magnetic_pages() {
+    let out_dir = std::env::var("SHOTS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("mcc-magnetic"));
+    std::fs::create_dir_all(&out_dir).expect("cartella screenshot");
+    let settings_path = std::env::temp_dir().join(format!(
+        "mcc_shots_magnetic_{}.json",
+        std::process::id()
+    ));
+    let runtime = crate::openmouse::MouseRuntime::start();
+
+    let save = |app: &mut App, name: &str| {
+        let (w, h, bytes) = capture(app, 1600.0, 1000.0, false);
+        let path = out_dir.join(name);
+        let file = image::RgbaImage::from_raw(w as u32, h as u32, bytes).expect("frame RGBA");
+        file.save(&path).expect("salvataggio PNG");
+        println!("scritto {} ({w}x{h})", path.display());
+    };
+
+    // Logitech PRO X2 SUPERSTRIKE (HITS).
+    let mut app = App::build_state(Settings::load(settings_path.clone()));
+    app.device_connected = true;
+    app.device_brand = "Logitech".into();
+    app.device_product = "Logitech PRO X2 SUPERSTRIKE".into();
+    app.device_vid = 0x046D;
+    app.device_pid = 0xC0A8;
+    app.device_key = "046d:c0a8".into();
+    app.dpi_min = 100;
+    app.dpi_max = 44000;
+    app.dpi_step = 50;
+    app.dpi = 3200;
+    app.dpi_slider = 3200;
+    app.device_dpi = Some(3200);
+    app.dpi_status = "3200 DPI".into();
+    app.dpi_status_ok = true;
+    app.polling_rates = vec![8000, 4000, 2000, 1000, 500, 250, 125];
+    app.polling = 8000;
+    app.device_polling = Some(8000);
+    app.polling_status = "8000 Hz".into();
+    app.polling_status_ok = true;
+    app.battery = Some((85, 85, false));
+    app.photo = crate::openmouse::load_photo(
+        &runtime,
+        "046d:c0a8",
+        "Logitech PRO X2 SUPERSTRIKE",
+    );
+    app.analog = Some(AnalogTuning {
+        max_actuation: 10,
+        max_rapid_trigger: 5,
+        max_haptics: 5,
+        buttons: vec![
+            AnalogButton {
+                actuation: 4,
+                rapid_trigger: 2,
+                haptics: 3,
+                rapid_trigger_enabled: true,
+            };
+            2
+        ],
+    });
+    app.magnetic_status = "Valori letti dal mouse".into();
+    app.magnetic_status_ok = true;
+    app.page = Page::Magnetic;
+    save(&mut app, "18-logitech-pro-x2-superstrike-tasti-magnetici.png");
+
+    // Finalmouse Starlight X (TMR).
+    let mut app = App::build_state(Settings::load(settings_path.clone()));
+    app.device_connected = true;
+    app.device_brand = "Finalmouse".into();
+    app.device_product = "Finalmouse Starlight X".into();
+    app.device_vid = 0x361D;
+    app.device_pid = 0x0310;
+    app.device_key = "361d:0310".into();
+    app.dpi_min = 50;
+    app.dpi_max = 26000;
+    app.dpi_step = 50;
+    app.dpi = 1600;
+    app.dpi_slider = 1600;
+    app.device_dpi = Some(1600);
+    app.dpi_status = "1600 DPI".into();
+    app.dpi_status_ok = true;
+    app.polling_rates = vec![8000, 4000, 2000, 1000, 500];
+    app.polling = 8000;
+    app.device_polling = Some(8000);
+    app.polling_status = "8000 Hz".into();
+    app.polling_status_ok = true;
+    app.battery = Some((70, 70, false));
+    app.photo = crate::openmouse::load_photo(&runtime, "361d:0310", "Finalmouse Starlight X");
+    app.finalmouse = Some(FinalmouseTmr {
+        click_mode_l: 1,
+        click_mode_r: 1,
+        release_l: 0,
+        release_r: 0,
+        intent_l: None,
+        intent_r: None,
+        thr_l: 22,
+        thr_r: 22,
+        hyst_l: 220,
+        hyst_r: 220,
+    });
+    app.magnetic_status = "Valori letti dal mouse".into();
+    app.magnetic_status_ok = true;
+    app.page = Page::Magnetic;
+    save(&mut app, "19-finalmouse-starlight-x-tasti-magnetici.png");
 
     let _ = std::fs::remove_file(settings_path);
     assert!(out_dir.is_dir());

@@ -1,0 +1,38 @@
+[package]
+name = "mouse-control-center"
+version = "2.2.0"
+edition = "2021"
+description = "Mouse Control Center per Linux: driver OpenMouse, rimappatura tasti e macro"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+futures = "0.3"
+futures-timer = "3"
+rquickjs = { version = "0.14", features = ["futures"] }
+# NDEBUG in QuickJS: molto più veloce in debug/test.
+rquickjs-sys = { version = "0.14", features = ["disable-assertions"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+evdev = "0.13"
+libc = "0.2"
+x11-dl = "2.21"
+# Icona di notifica via StatusNotifierItem (DBus), senza GTK.
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
+winit = { version = "0.30", default-features = false }
+openmouse-hid = { path = "vendor/openmouse-hid" }
+
+[profile.release]
+opt-level = 3
+lto = true
+
+# QuickJS compilato in C: senza ottimizzazione l'avvio del bundle in debug
+# richiede minuti.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

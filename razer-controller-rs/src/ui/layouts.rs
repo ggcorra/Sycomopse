@@ -92,6 +92,24 @@ const G502_FIXED: &[FixedButton] = &[
 ];
 
 // ---------------------------------------------------------------------------
+// Logitech PRO X2 / PRO X3 SUPERSTRIKE (HITS)
+// ---------------------------------------------------------------------------
+const SUPERSTRIKE_X2_BUTTONS: &[Hotspot] = &[
+    btn("button_left", LEFT, 0.237, 0.232),
+    btn("button_right", RIGHT, 0.736, 0.232),
+    btn("button_middle", MIDDLE, 0.506, 0.220),
+    btn("button_x1", BACK, 0.042, 0.545),
+    btn("button_x2", FORWARD, 0.030, 0.365),
+];
+const SUPERSTRIKE_X3_BUTTONS: &[Hotspot] = &[
+    btn("button_left", LEFT, 0.283, 0.230),
+    btn("button_right", RIGHT, 0.733, 0.230),
+    btn("button_middle", MIDDLE, 0.500, 0.192),
+    btn("button_x1", BACK, 0.038, 0.559),
+    btn("button_x2", FORWARD, 0.027, 0.363),
+];
+
+// ---------------------------------------------------------------------------
 // Lamzu Maya X
 // ---------------------------------------------------------------------------
 const MAYA_BUTTONS: &[Hotspot] = &[
@@ -138,6 +156,17 @@ const ULX_BUTTONS: &[Hotspot] = &[
 ];
 
 // ---------------------------------------------------------------------------
+// Finalmouse Starlight X (TMR)
+// ---------------------------------------------------------------------------
+const STARLIGHT_X_BUTTONS: &[Hotspot] = &[
+    btn("button_left", LEFT, 0.25, 0.22),
+    btn("button_right", RIGHT, 0.75, 0.22),
+    btn("button_middle", MIDDLE, 0.50, 0.185),
+    btn("button_x1", BACK, 0.04, 0.50),
+    btn("button_x2", FORWARD, 0.038, 0.452),
+];
+
+// ---------------------------------------------------------------------------
 // SteelSeries Rival 3 Wireless (senza foto: sagoma di riserva)
 // ---------------------------------------------------------------------------
 const RIVAL3_BUTTONS: &[Hotspot] = &[
@@ -165,6 +194,20 @@ const LAYOUTS: &[MouseLayout] = &[
         info: (0.50, 0.58),
     },
     MouseLayout {
+        ids: &["046d:c0a8"],
+        names: &["pro x2 superstrike", "x2 superstrike"],
+        buttons: SUPERSTRIKE_X2_BUTTONS,
+        fixed: &[],
+        info: (0.50, 0.50),
+    },
+    MouseLayout {
+        ids: &["046d:c0a9"],
+        names: &["pro x3 superstrike", "x3 superstrike"],
+        buttons: SUPERSTRIKE_X3_BUTTONS,
+        fixed: &[],
+        info: (0.50, 0.50),
+    },
+    MouseLayout {
         ids: &["373e:001c", "373e:001d", "373e:001e"],
         names: &["maya x"],
         buttons: MAYA_BUTTONS,
@@ -189,6 +232,13 @@ const LAYOUTS: &[MouseLayout] = &[
         ids: &["37d7:0001"],
         names: &["ultralightx", "ultralight x"],
         buttons: ULX_BUTTONS,
+        fixed: &[],
+        info: (0.50, 0.50),
+    },
+    MouseLayout {
+        ids: &["361d:0300", "361d:0301", "361d:0310", "361d:0311"],
+        names: &["starlight x"],
+        buttons: STARLIGHT_X_BUTTONS,
         fixed: &[],
         info: (0.50, 0.50),
     },
@@ -268,12 +318,12 @@ mod tests {
             for_device("", "Logitech G502 X Plus").ids,
             &["046d:c095", "046d:c099"]
         );
-        assert_eq!(
-            for_device("373E:001E", "MAYA X").ids,
-            &["373e:001c", "373e:001d", "373e:001e"]
-        );
+                assert_eq!(for_device("046d:c0a8", "Mouse").ids, &["046d:c0a8"]);
+        assert_eq!(for_device("046d:c0a9", "Mouse").ids, &["046d:c0a9"]);
+        assert_eq!(for_device("373E:001E", "MAYA X").ids, &["373e:001c", "373e:001d", "373e:001e"]);
         assert_eq!(for_device("373e:001d", "Mouse").ids[0], "373e:001c");
         assert_eq!(for_device("36a7:a881", "Mouse").ids[0], "36a7:a880");
+        assert_eq!(for_device("361d:0310", "Mouse").ids[0], "361d:0300");
         assert_eq!(for_device("1038:1872", "Mouse").ids[0], "1038:1830");
         assert!(std::ptr::eq(
             for_device("0000:0000", "Mouse sconosciuto"),

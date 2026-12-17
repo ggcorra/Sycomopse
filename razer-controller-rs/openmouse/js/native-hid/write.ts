@@ -227,6 +227,20 @@ export interface WritableClient {
   setDongleLedMode?(mode: number): Promise<unknown>;
   setTournamentScrollMode?(mode: number): Promise<unknown>;
   setTournamentScrollTimeout?(milliseconds: number): Promise<unknown>;
+  setClickMode?(
+    left: number,
+    right: number,
+    releaseLeft: number,
+    releaseRight: number,
+    intentLeft?: number,
+    intentRight?: number,
+  ): Promise<unknown>;
+  setTmrActuation?(
+    leftMm: number,
+    rightMm: number,
+    rtUmLeft: number,
+    rtUmRight: number,
+  ): Promise<unknown>;
   // Teevolution
   setDpiLighting?(mode: number, brightness: number, speed: number): Promise<unknown>;
   // Pulsar Pro
@@ -754,6 +768,34 @@ export const setTournamentScrollTimeout = (info: HidInterfaceInfo, milliseconds:
   withClient(info, "setTournamentScrollTimeout", async (client) => {
     if (!client.setTournamentScrollTimeout) throw new Error("setTournamentScrollTimeout not supported");
     return client.setTournamentScrollTimeout(milliseconds);
+  });
+
+/** Finalmouse Starlight X: mechanical (0) or TMR analog (1) switch per button. */
+export const setClickMode = (
+  info: HidInterfaceInfo,
+  left: number,
+  right: number,
+  releaseLeft: number,
+  releaseRight: number,
+  intentLeft?: number,
+  intentRight?: number,
+): Promise<unknown> =>
+  withClient(info, "setClickMode", async (client) => {
+    if (!client.setClickMode) throw new Error("setClickMode not supported");
+    return client.setClickMode(left, right, releaseLeft, releaseRight, intentLeft, intentRight);
+  });
+
+/** Finalmouse Starlight X: TMR actuation (mm) and rapid-trigger sensitivity (µm). */
+export const setTmrActuation = (
+  info: HidInterfaceInfo,
+  leftMm: number,
+  rightMm: number,
+  rtUmLeft: number,
+  rtUmRight: number,
+): Promise<unknown> =>
+  withClient(info, "setTmrActuation", async (client) => {
+    if (!client.setTmrActuation) throw new Error("setTmrActuation not supported");
+    return client.setTmrActuation(leftMm, rightMm, rtUmLeft, rtUmRight);
   });
 
 export const setDpiLighting = (

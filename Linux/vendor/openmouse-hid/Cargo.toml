@@ -1,0 +1,11 @@
+[package]
+name = "openmouse-hid"
+version = "0.0.1"
+description = "Native HID transport shared by the Tauri and GPUI desktop apps"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[dependencies]
+hidapi = { version = "2.6.6", default-features = false, features = ["linux-native-basic-udev"] }
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }

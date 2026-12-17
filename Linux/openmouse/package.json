@@ -1,0 +1,17 @@
+{
+  "name": "razer-controller-openmouse-bundle",
+  "private": true,
+  "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "description": "Bundle JS dei driver OpenMouse eseguito da QuickJS nell'app.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@openmouse/protocol": "0.85.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

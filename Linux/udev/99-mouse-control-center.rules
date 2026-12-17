@@ -1,0 +1,6 @@
+# Mouse Control Center — accesso a /dev/uinput, /dev/input/event* e /dev/hidraw*
+# TAG+="uaccess" dà l'accesso all'utente della sessione locale attiva;
+# GROUP="input" coprirebbe anche sessioni senza logind (dopo il logout/login).
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+KERNEL=="event*", SUBSYSTEM=="input", TAG+="uaccess", GROUP="input", MODE="0660"
+SUBSYSTEM=="hidraw", TAG+="uaccess", GROUP="input", MODE="0660"

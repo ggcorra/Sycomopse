@@ -108,6 +108,74 @@ async function connect(argsJson: string, batteryOnly: boolean): Promise<string> 
       if (status) status.pollingRateHz = confirmed;
       return JSON.stringify(confirmed);
     }
+    if (action === "analogButton") {
+      if (brand !== "Logitech") throw new Error("Questo mouse non supporta i tasti magnetici Logitech.");
+      const payload = value as {
+        button: number;
+        tuning: logitechWrite.AnalogButtonTuning;
+        buttons: logitechWrite.AnalogButtonTuning[];
+      };
+      const buttons = payload.buttons.map((button, index) => ({ button: index, ...button }));
+      const applied = await logitechWrite.setAnalogButtonTuning(
+        candidate.info,
+        payload.button,
+        payload.tuning,
+        buttons,
+      );
+      const tuningState = status?.analogButtonTuning;
+      if (tuningState && Array.isArray(tuningState.buttons) && tuningState.buttons[payload.button]) {
+        tuningState.buttons[payload.button] = applied;
+      }
+      return JSON.stringify(applied);
+    }
+    if (action === "clickMode") {
+      const payload = value as {
+        left: number;
+        right: number;
+        releaseL: number;
+        releaseR: number;
+        intentL?: number | null;
+        intentR?: number | null;
+      };
+      const hasIntent = payload.intentL != null && payload.intentR != null;
+      await genericWrite.setClickMode(
+        candidate.info,
+        payload.left,
+        payload.right,
+        payload.releaseL,
+        payload.releaseR,
+        hasIntent ? payload.intentL! : undefined,
+        hasIntent ? payload.intentR! : undefined,
+      );
+      if (status) {
+        status.finalmouseClickModeL = payload.left;
+        status.finalmouseClickModeR = payload.right;
+        status.finalmouseClickReleaseL = payload.releaseL;
+        status.finalmouseClickReleaseR = payload.releaseR;
+        if (hasIntent) {
+          status.finalmouseClickIntentL = payload.intentL;
+          status.finalmouseClickIntentR = payload.intentR;
+        }
+      }
+      return JSON.stringify(payload);
+    }
+    if (action === "tmrActuation") {
+      const payload = value as { leftMm: number; rightMm: number; rtL: number; rtR: number };
+      await genericWrite.setTmrActuation(
+        candidate.info,
+        payload.leftMm,
+        payload.rightMm,
+        payload.rtL,
+        payload.rtR,
+      );
+      if (status) {
+        status.finalmouseTmrThrL = Math.round(payload.leftMm * 100);
+        status.finalmouseTmrThrR = Math.round(payload.rightMm * 100);
+        status.finalmouseTmrHystL = payload.rtL;
+        status.finalmouseTmrHystR = payload.rtR;
+      }
+      return JSON.stringify(payload);
+    }
     throw new Error(`Azione non supportata: ${action}`);
   },
 };

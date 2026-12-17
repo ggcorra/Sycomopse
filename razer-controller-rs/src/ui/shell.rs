@@ -94,17 +94,15 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
         .battery
         .map(|(level, _, charging)| battery_icon(level, charging))
         .unwrap_or(Icon::BatteryMedium);
-    nav_group(
-        ui,
-        "Dispositivo",
-        &[
-            (Page::Dpi, "Sensore", Icon::Crosshair),
-            (Page::Polling, "Polling", Icon::Pulse),
-            (Page::Remap, "Tasti", Icon::Pointer),
-        ],
-        app,
-        theme,
-    );
+    let mut device_items = vec![
+        (Page::Dpi, "Sensore", Icon::Crosshair),
+        (Page::Polling, "Polling", Icon::Pulse),
+        (Page::Remap, "Tasti", Icon::Pointer),
+    ];
+    if app.has_magnetic() {
+        device_items.push((Page::Magnetic, "Tasti magnetici", Icon::Magnet));
+    }
+    nav_group(ui, "Dispositivo", &device_items, app, theme);
     ui.add_space(tokens::SPACE_6);
     nav_group(
         ui,
@@ -500,6 +498,7 @@ fn panel(app: &mut App, ui: &mut Ui, theme: &Theme, drawer: bool) {
                         Page::Dpi => crate::views::dpi::panel(app, ui),
                         Page::Polling => crate::views::polling::panel(app, ui),
                         Page::Remap => crate::views::remap::panel(app, ui),
+                        Page::Magnetic => crate::views::magnetic::panel(app, ui),
                         Page::Macro => crate::views::macro_page::panel(app, ui),
                         Page::Battery => crate::views::battery::panel(app, ui),
                     }
@@ -603,6 +602,7 @@ fn page_title(page: Page) -> &'static str {
         Page::Dpi => "Sensore",
         Page::Polling => "Polling",
         Page::Remap => "Tasti",
+        Page::Magnetic => "Tasti magnetici",
         Page::Macro => "Macro",
         Page::Battery => "Batteria",
     }

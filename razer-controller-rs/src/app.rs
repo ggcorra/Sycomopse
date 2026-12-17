@@ -1,6 +1,6 @@
 //! Stato dell'applicazione, worker hardware, eventi e layout principale.
 
-use crate::device::{Device, DeviceInfo};
+use crate::device::{AnalogButton, AnalogTuning, Device, DeviceInfo, FinalmouseTmr};
 use crate::engine::{AutoClicker, MacroPlayer};
 use crate::openmouse::MouseRuntime;
 use crate::ui::canvas::MousePhoto;
@@ -21,6 +21,7 @@ pub enum Page {
     Dpi,
     Polling,
     Remap,
+    Magnetic,
     Macro,
     Battery,
 }
@@ -29,6 +30,20 @@ pub enum DevCmd {
     Connect,
     SetDpi(i32),
     SetPolling(i32),
+    SetAnalogButton {
+        button: usize,
+        state: AnalogButton,
+    },
+    SetFinalmouseClickMode {
+        left: i32,
+        right: i32,
+    },
+    SetFinalmouseTmr {
+        left: i32,
+        right: i32,
+        hyst_l: i32,
+        hyst_r: i32,
+    },
     ReadPolling,
     Battery,
     Shutdown,
@@ -51,6 +66,12 @@ pub enum DevEvent {
     DpiFailed(String),
     PollingApplied(i32),
     PollingFailed(String),
+    AnalogApplied {
+        button: usize,
+        state: AnalogButton,
+    },
+    FinalmouseApplied(FinalmouseTmr),
+    MagneticFailed(String),
     Diagnostics(Vec<String>),
 }
 
@@ -190,6 +211,12 @@ pub struct App {
     pub(crate) polling: i32,
     pub(crate) polling_status: String,
     pub(crate) polling_status_ok: bool,
+    /// Tasti magnetici Logitech (HITS), se il mouse li espone.
+    pub(crate) analog: Option<AnalogTuning>,
+    /// Tasti TMR del Finalmouse Starlight X, se collegato.
+    pub(crate) finalmouse: Option<FinalmouseTmr>,
+    pub(crate) magnetic_status: String,
+    pub(crate) magnetic_status_ok: bool,
     /// Ultimi valori confermati dal mouse (None = mai letti).
     pub(crate) device_dpi: Option<i32>,
     pub(crate) device_polling: Option<i32>,
@@ -309,6 +336,10 @@ impl App {
             polling,
             polling_status: "In lettura".into(),
             polling_status_ok: true,
+            analog: None,
+            finalmouse: None,
+            magnetic_status: "In lettura".into(),
+            magnetic_status_ok: true,
             device_dpi: None,
             device_polling: None,
             active_profile,
@@ -403,6 +434,13 @@ impl App {
                         self.dpi_status_ok = false;
                         self.polling_status = "Non connesso".into();
                         self.polling_status_ok = false;
+                        self.analog = None;
+                        self.finalmouse = None;
+                        self.magnetic_status = "Non connesso".into();
+                        self.magnetic_status_ok = false;
+                        if self.page == Page::Magnetic {
+                            self.page = Page::Dpi;
+                        }
                     }
                 }
                 DevEvent::Battery {
@@ -467,6 +505,24 @@ impl App {
                     self.polling_status = message;
                     self.polling_status_ok = false;
                 }
+                DevEvent::AnalogApplied { button, state } => {
+                    if let Some(analog) = self.analog.as_mut() {
+                        if let Some(slot) = analog.buttons.get_mut(button) {
+                            *slot = state;
+                        }
+                    }
+                    self.magnetic_status = "Applicato".into();
+                    self.magnetic_status_ok = true;
+                }
+                DevEvent::FinalmouseApplied(tmr) => {
+                    self.finalmouse = Some(tmr);
+                    self.magnetic_status = "Applicato".into();
+                    self.magnetic_status_ok = true;
+                }
+                DevEvent::MagneticFailed(message) => {
+                    self.magnetic_status = message;
+                    self.magnetic_status_ok = false;
+                }
                 DevEvent::Diagnostics(_lines) => {}
             }
         }
@@ -513,6 +569,48 @@ impl App {
             self.polling_status = "Non disponibile".into();
             self.polling_status_ok = false;
         }
+        self.analog = info.analog.clone();
+        self.finalmouse = info.finalmouse.clone();
+        if self.analog.is_some() || self.finalmouse.is_some() {
+            self.magnetic_status = "Valori letti dal mouse".into();
+            self.magnetic_status_ok = true;
+        } else {
+            self.magnetic_status = String::new();
+            self.magnetic_status_ok = true;
+            if self.page == Page::Magnetic {
+                self.page = Page::Dpi;
+            }
+        }
+    }
+
+    /// Il mouse collegato ha tasti magnetici regolabili.
+    pub(crate) fn has_magnetic(&self) -> bool {
+        self.analog.is_some() || self.finalmouse.is_some()
+    }
+
+    pub(crate) fn set_analog_button(&mut self, button: usize, state: AnalogButton) {
+        self.magnetic_status = "Invio".into();
+        self.magnetic_status_ok = true;
+        let _ = self.dev_tx.send(DevCmd::SetAnalogButton { button, state });
+    }
+
+    pub(crate) fn set_finalmouse_click_mode(&mut self, left: i32, right: i32) {
+        self.magnetic_status = "Invio".into();
+        self.magnetic_status_ok = true;
+        let _ = self
+            .dev_tx
+            .send(DevCmd::SetFinalmouseClickMode { left, right });
+    }
+
+    pub(crate) fn set_finalmouse_tmr(&mut self, left: i32, right: i32, hyst_l: i32, hyst_r: i32) {
+        self.magnetic_status = "Invio".into();
+        self.magnetic_status_ok = true;
+        let _ = self.dev_tx.send(DevCmd::SetFinalmouseTmr {
+            left,
+            right,
+            hyst_l,
+            hyst_r,
+        });
     }
 
     /// Tasti e posizioni del mouse collegato (sagoma generica se sconosciuto).
@@ -1176,6 +1274,62 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                     }
                 }
             }
+            DevCmd::SetAnalogButton { button, state } => {
+                if !device.is_connected {
+                    let _ = tx.send(DevEvent::MagneticFailed("Mouse non connesso".into()));
+                    continue;
+                }
+                match device.set_analog_button(button, state) {
+                    Ok(applied) => {
+                        let _ = tx.send(DevEvent::AnalogApplied {
+                            button,
+                            state: applied,
+                        });
+                    }
+                    Err(error) => {
+                        let _ = tx.send(DevEvent::MagneticFailed(format!(
+                            "Modifica non riuscita: {error}"
+                        )));
+                    }
+                }
+            }
+            DevCmd::SetFinalmouseClickMode { left, right } => {
+                if !device.is_connected {
+                    let _ = tx.send(DevEvent::MagneticFailed("Mouse non connesso".into()));
+                    continue;
+                }
+                match device.set_finalmouse_click_mode(left, right) {
+                    Ok(applied) => {
+                        let _ = tx.send(DevEvent::FinalmouseApplied(applied));
+                    }
+                    Err(error) => {
+                        let _ = tx.send(DevEvent::MagneticFailed(format!(
+                            "Modifica non riuscita: {error}"
+                        )));
+                    }
+                }
+            }
+            DevCmd::SetFinalmouseTmr {
+                left,
+                right,
+                hyst_l,
+                hyst_r,
+            } => {
+                if !device.is_connected {
+                    let _ = tx.send(DevEvent::MagneticFailed("Mouse non connesso".into()));
+                    continue;
+                }
+                match device.set_finalmouse_tmr(left, right, hyst_l, hyst_r) {
+                    Ok(applied) => {
+                        let _ = tx.send(DevEvent::FinalmouseApplied(applied));
+                    }
+                    Err(error) => {
+                        let _ = tx.send(DevEvent::MagneticFailed(format!(
+                            "Modifica non riuscita: {error}"
+                        )));
+                    }
+                }
+            }
             DevCmd::ReadPolling => {
                 if !device.is_connected {
                     match device.connect() {
@@ -1277,6 +1431,20 @@ mod tests {
         // I font devono essere registrati prima del primo frame.
         ui_theme::install_fonts(&ctx);
         ui_theme::apply_industrial_theme(&ctx, &ui_theme::Theme::resolved());
+        app.analog = Some(AnalogTuning {
+            max_actuation: 10,
+            max_rapid_trigger: 5,
+            max_haptics: 5,
+            buttons: vec![
+                AnalogButton {
+                    actuation: 5,
+                    rapid_trigger: 2,
+                    haptics: 3,
+                    rapid_trigger_enabled: true,
+                };
+                2
+            ],
+        });
         for width in [1280.0, 1600.0] {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -1289,6 +1457,7 @@ mod tests {
                 Page::Dpi,
                 Page::Polling,
                 Page::Remap,
+                Page::Magnetic,
                 Page::Macro,
                 Page::Battery,
             ] {
@@ -1300,6 +1469,32 @@ mod tests {
                 });
             }
         }
+        app.analog = None;
+        app.finalmouse = Some(FinalmouseTmr {
+            click_mode_l: 1,
+            click_mode_r: 1,
+            release_l: 0,
+            release_r: 0,
+            intent_l: None,
+            intent_r: None,
+            thr_l: 20,
+            thr_r: 20,
+            hyst_l: 220,
+            hyst_r: 220,
+        });
+        app.page = Page::Magnetic;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(1600.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            crate::ui::shell::draw(&mut app, ctx);
+            app.modals_ui(ctx);
+            app.show_toast(ctx);
+        });
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::pos2(0.0, 0.0),

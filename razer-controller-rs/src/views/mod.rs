@@ -5,6 +5,7 @@ pub mod common;
 pub mod dpi;
 pub mod format;
 pub mod macro_page;
+pub mod magnetic;
 pub mod modal;
 pub mod polling;
 pub mod remap;

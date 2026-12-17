@@ -674,7 +674,8 @@ fn safe_filename(name: &str) -> bool {
 fn read_photo(path: &std::path::Path, filename: &str) -> Option<crate::ui::canvas::MousePhoto> {
     let image = image::open(path).ok()?.to_rgba8();
     let (width, height) = image.dimensions();
-    if width == 0 || height == 0 || width > 4096 || height > 4096 {
+    // Alcune foto OpenMouse sono molto grandi (per esempio 4886x2748).
+    if width == 0 || height == 0 || width > 8192 || height > 8192 {
         return None;
     }
     let rgba = image.into_raw();
