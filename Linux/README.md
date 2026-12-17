@@ -58,6 +58,16 @@ Lo script:
 
 Serve la password di `sudo` per i passi 4 e 5. Se l'utente viene aggiunto al gruppo `input`, esci e rientra nella sessione.
 
+## Disinstallare tutto
+
+```bash
+./scripts/uninstall.sh
+```
+
+Lo script rimuove binario, icona, voce di menu, impostazioni, profili, macro,
+cache delle foto, regola udev, configurazione di sistema e toglie l'utente dal
+gruppo `input`. Serve la password di `sudo`.
+
 La regola udev dà accesso a:
 
 - `/dev/uinput` (mouse e tastiera virtuali);

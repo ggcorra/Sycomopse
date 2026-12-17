@@ -1,23 +1,43 @@
-# Rimuove l'app installata per l'utente corrente.
-# Le impostazioni (settings.json) restano nella cartella di installazione.
+# Rimuove Mouse Control Center: app, impostazioni, profili, macro, cache e collegamenti.
+# Rimuove anche l'installazione storica "Razer Viper V3 Controller".
 
 $ErrorActionPreference = "Stop"
 
-$installDir = Join-Path $env:LOCALAPPDATA "Programs\RazerController"
-$shortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Razer Viper V3 Controller.lnk"
+$installDir = Join-Path $env:LOCALAPPDATA "Programs\MouseControlCenter"
+$oldInstallDir = Join-Path $env:LOCALAPPDATA "Programs\RazerController"
+$dataDir = Join-Path $env:LOCALAPPDATA "MouseControlCenter"
+$legacySettingsDir = Join-Path $env:APPDATA "RazerViperController"
 
-if (Test-Path $shortcutPath) {
-    Remove-Item -LiteralPath $shortcutPath -Force
+# Ferma l'app se e aperta.
+Get-Process -Name "razer-viper-controller", "Razer Viper V3 Controller" -ErrorAction SilentlyContinue |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+
+# Usa l'uninstaller ufficiale, se presente.
+$uninstaller = Join-Path $installDir "unins000.exe"
+if (Test-Path -LiteralPath $uninstaller) {
+    Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait
 }
 
-foreach ($file in @("Razer Viper V3 Controller.exe", "app_icon.ico")) {
-    $path = Join-Path $installDir $file
-    if (Test-Path $path) {
-        Remove-Item -LiteralPath $path -Force
+# Rimuove cartelle e file rimasti.
+foreach ($dir in @($installDir, $oldInstallDir, $dataDir, $legacySettingsDir)) {
+    if (Test-Path -LiteralPath $dir) {
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
-Write-Host "Rimozione completata. L'app non compare più nella ricerca di Windows."
-if (Test-Path (Join-Path $installDir "settings.json")) {
-    Write-Host "Impostazioni conservate in: $installDir"
+$startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+$desktop = [Environment]::GetFolderPath("Desktop")
+$shortcuts = @(
+    (Join-Path $startMenu "Mouse Control Center.lnk"),
+    (Join-Path $startMenu "Disinstalla Mouse Control Center.lnk"),
+    (Join-Path $startMenu "Razer Viper V3 Controller.lnk"),
+    (Join-Path $desktop "Mouse Control Center.lnk"),
+    (Join-Path $desktop "Razer Viper V3 Controller.lnk")
+)
+foreach ($shortcut in $shortcuts) {
+    if (Test-Path -LiteralPath $shortcut) {
+        Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue
+    }
 }
+
+Write-Host "Rimozione completata: app, impostazioni, profili, macro, cache e collegamenti eliminati."

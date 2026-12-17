@@ -3,7 +3,7 @@
 ; Compilare con Inno Setup 6: ISCC.exe MouseControlCenter.iss
 
 #define MyAppName "Mouse Control Center"
-#define MyAppVersion "2.2.0"
+#define MyAppVersion "2.2.1"
 #define MyAppExeName "razer-viper-controller.exe"
 
 [Setup]
@@ -12,7 +12,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=ggcorra
-VersionInfoVersion=2.2.0.0
+VersionInfoVersion=2.2.1.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=Installazione di {#MyAppName}
 DefaultDirName={localappdata}\Programs\MouseControlCenter
@@ -40,12 +40,24 @@ Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescr
 [Files]
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\settings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\settings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"
+Name: "{autoprograms}\Disinstalla {#MyAppName}"; Filename: "{uninstallexe}"; IconFilename: "{app}\app_icon.ico"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"; Tasks: desktopicon
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{localappdata}\MouseControlCenter"
+Type: filesandordirs; Name: "{appdata}\RazerViperController"
+Type: filesandordirs; Name: "{localappdata}\Programs\RazerController"
+Type: files; Name: "{userprograms}\Razer Viper V3 Controller.lnk"
+Type: files; Name: "{userdesktop}\Razer Viper V3 Controller.lnk"
+
+[Messages]
+ConfirmUninstall=Sei sicuro di voler disinstallare %1? Verranno eliminati anche impostazioni, profili, macro, cache e collegamenti.
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Avvia {#MyAppName}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
