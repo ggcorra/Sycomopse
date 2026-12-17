@@ -3,8 +3,8 @@
 ; Compilare con Inno Setup 6: ISCC.exe MouseControlCenter.iss
 
 #define MyAppName "Mouse Control Center"
-#define MyAppVersion "2.2.2"
-#define MyAppExeName "razer-viper-controller.exe"
+#define MyAppVersion "2.2.3"
+#define MyAppExeName "Mouse-Control-Center.exe"
 
 [Setup]
 AppId={{8F4C2B7E-3D61-4A9F-9C2E-5B7D1E6A0C34}
@@ -12,7 +12,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=ggcorra
-VersionInfoVersion=2.2.2.0
+VersionInfoVersion=2.2.3.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=Installazione di {#MyAppName}
 DefaultDirName={localappdata}\Programs\MouseControlCenter
@@ -38,10 +38,13 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "desktopicon"; Description: "Crea un collegamento sul desktop"; GroupDescription: "Collegamenti:"; Flags: unchecked
 
 [Files]
-Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\mouse-control-center.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 Source: "..\assets\app_icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\settings.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+
+[InstallDelete]
+Type: files; Name: "{app}\razer-viper-controller.exe"
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\app_icon.ico"

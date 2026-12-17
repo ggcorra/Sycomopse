@@ -5,7 +5,7 @@
 //! - Finalmouse Starlight X (TMR): mm e µm per pulsante.
 
 use crate::app::App;
-use crate::device::{AnalogButton, AnalogTuning, FinalmouseTmr};
+use crate::device::{AnalogTuning, FinalmouseTmr};
 use crate::ui::theme::{tokens, Theme};
 use crate::ui::widgets::{
     card::readout_frame,

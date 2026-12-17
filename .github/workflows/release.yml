@@ -43,7 +43,7 @@ jobs:
         run: |
           & "$env:ISCC" "razer-controller-rs\installer\MouseControlCenter.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item "razer-controller-rs\target\release\razer-viper-controller.exe" "razer-controller-rs\dist\Mouse-Control-Center.exe" -Force
+          Copy-Item "razer-controller-rs\target\release\mouse-control-center.exe" "razer-controller-rs\dist\Mouse-Control-Center.exe" -Force
           Get-Item "razer-controller-rs\dist\Mouse-Control-Center-Setup.exe", "razer-controller-rs\dist\Mouse-Control-Center.exe" |
             Select-Object Name, Length |
             Format-Table -AutoSize
@@ -59,13 +59,14 @@ jobs:
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.2
+          tag_name: v2.2.3
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.2.2
+          name: Mouse Control Center 2.2.3
           body: |
             App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.2.2
+            ## Novità della 2.2.3
+            - Eseguibile rinominato in Mouse-Control-Center.exe, senza il vecchio nome Razer
             - Rimosso il profilo Minecraft predefinito, anche dalle impostazioni già salvate
             - Slider con tacche per punto di attuazione, rapid trigger e durezza click dei tasti magnetici HITS
             - Uninstaller completo: da menu Start o App e funzionalità elimina app, impostazioni, profili, macro, cache e collegamenti

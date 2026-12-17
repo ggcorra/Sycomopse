@@ -9,7 +9,7 @@ $dataDir = Join-Path $env:LOCALAPPDATA "MouseControlCenter"
 $legacySettingsDir = Join-Path $env:APPDATA "RazerViperController"
 
 # Ferma l'app se e aperta.
-Get-Process -Name "razer-viper-controller", "Razer Viper V3 Controller" -ErrorAction SilentlyContinue |
+Get-Process -Name "Mouse-Control-Center", "mouse-control-center", "razer-viper-controller", "Razer Viper V3 Controller" -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
 
 # Usa l'uninstaller ufficiale, se presente.

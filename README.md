@@ -18,7 +18,7 @@ tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto razer-viper-controller 2.2.2
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.2.3
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -69,7 +69,7 @@ cd razer-controller-rs
 cargo run --release
 ```
 
-L'eseguibile e' in `razer-controller-rs\target\release\razer-viper-controller.exe`.
+L'eseguibile e' in `razer-controller-rs\target\release\mouse-control-center.exe`.
 
 Verifiche:
 
@@ -118,8 +118,8 @@ powershell -ExecutionPolicy Bypass -File .\installa.ps1
 ```
 
 Lo script copia app, icona e `settings.json` in
-`%LOCALAPPDATA%\Programs\RazerController` e crea il collegamento storico
-**Razer Viper V3 Controller**.
+`%LOCALAPPDATA%\Programs\MouseControlCenter` e crea il collegamento
+**Mouse Control Center**.
 
 Per rimuovere l'installazione di sviluppo e tutti i dati (anche la cartella
 storica `RazerController`):

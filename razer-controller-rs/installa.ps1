@@ -1,12 +1,12 @@
-# Installa "Razer Viper V3 Controller" per l'utente corrente.
+# Installa "Mouse Control Center" per l'utente corrente.
 # Crea il collegamento nel menu Start: l'app compare nella ricerca di Windows.
 # Non richiede permessi di amministratore.
 
 $ErrorActionPreference = "Stop"
 
 $root = $PSScriptRoot
-$exe = Join-Path $root "target\release\razer-viper-controller.exe"
-$gnuExe = Join-Path $root "target\x86_64-pc-windows-gnu\release\razer-viper-controller.exe"
+$exe = Join-Path $root "target\release\mouse-control-center.exe"
+$gnuExe = Join-Path $root "target\x86_64-pc-windows-gnu\release\mouse-control-center.exe"
 if ((-not (Test-Path $exe)) -and (Test-Path $gnuExe)) {
     $exe = $gnuExe
 }
@@ -25,10 +25,10 @@ if (-not (Test-Path $exe)) {
     }
 }
 
-$installDir = Join-Path $env:LOCALAPPDATA "Programs\RazerController"
+$installDir = Join-Path $env:LOCALAPPDATA "Programs\MouseControlCenter"
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 
-$targetExe = Join-Path $installDir "Razer Viper V3 Controller.exe"
+$targetExe = Join-Path $installDir "Mouse-Control-Center.exe"
 Copy-Item -LiteralPath $exe -Destination $targetExe -Force
 
 # Copia le impostazioni solo alla prima installazione.
@@ -47,13 +47,13 @@ if (Test-Path $iconSource) {
 
 $startDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 New-Item -ItemType Directory -Force -Path $startDir | Out-Null
-$shortcutPath = Join-Path $startDir "Razer Viper V3 Controller.lnk"
+$shortcutPath = Join-Path $startDir "Mouse Control Center.lnk"
 
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $targetExe
 $shortcut.WorkingDirectory = $installDir
-$shortcut.Description = "Razer Viper V3 HyperSpeed Control Center"
+$shortcut.Description = "Mouse Control Center"
 if (Test-Path $iconTarget) {
     $shortcut.IconLocation = "$iconTarget,0"
 }
@@ -64,4 +64,4 @@ Write-Host "Installazione completata."
 Write-Host "App:          $targetExe"
 Write-Host "Collegamento: $shortcutPath"
 Write-Host ""
-Write-Host "Apri la ricerca di Windows e digita: Razer"
+Write-Host "Apri la ricerca di Windows e digita: Mouse"
