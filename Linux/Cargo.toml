@@ -1,6 +1,6 @@
 [package]
 name = "mouse-control-center"
-version = "2.2.3"
+version = "2.2.4"
 edition = "2021"
 description = "Mouse Control Center per Linux: driver OpenMouse, rimappatura tasti e macro"
 license = "AGPL-3.0-or-later"

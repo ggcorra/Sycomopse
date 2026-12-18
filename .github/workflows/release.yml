@@ -59,13 +59,16 @@ jobs:
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.3
+          tag_name: v2.2.4
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.2.3
+          name: Mouse Control Center 2.2.4
           body: |
             App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.2.3
+            ## Novità della 2.2.4
+            - Elenco completo dei mouse supportati diviso per marca in `MOUSE_SUPPORTATI.md` (385 modelli, 74 marche), con link nel README
+
+            ## Versioni precedenti (2.2.3)
             - Eseguibile rinominato in Mouse-Control-Center.exe, senza il vecchio nome Razer
             - Rimosso il profilo Minecraft predefinito, anche dalle impostazioni già salvate
             - Slider con tacche per punto di attuazione, rapid trigger e durezza click dei tasti magnetici HITS

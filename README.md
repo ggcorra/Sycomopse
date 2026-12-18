@@ -18,7 +18,7 @@ tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto mouse-control-center 2.2.3
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.2.4
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -131,6 +131,9 @@ powershell -ExecutionPolicy Bypass -File .\disinstalla.ps1
 ---
 
 ## Mouse supportati e foto
+
+L'elenco completo dei mouse supportati, diviso per marca, e' in
+[MOUSE_SUPPORTATI.md](MOUSE_SUPPORTATI.md).
 
 L'app usa i driver di **OpenMouse**: all'avvio elenca le interfacce HID
 riconosciute, prova i driver associati e usa il primo che risponde. Nella UI
