@@ -577,6 +577,37 @@ struct DeviceArt {
     fallbacks: Vec<ImageCandidate>,
 }
 
+/// Foto ad alta risoluzione incluse nell'app per i modelli il cui file sul CDN
+/// OpenMouse è piccolo (300–700 px). Hanno la precedenza sulla cache e sul CDN.
+const BUNDLED_ART: &[(&str, &[u8])] = &[
+    (
+        "logitech-g502.png",
+        include_bytes!("../assets/device-art/logitech-g502.png"),
+    ),
+    (
+        "logitech-g502-x.png",
+        include_bytes!("../assets/device-art/logitech-g502-x.png"),
+    ),
+    (
+        "logitech-g502-x-plus.png",
+        include_bytes!("../assets/device-art/logitech-g502-x-plus.png"),
+    ),
+    (
+        "logitech-g703.png",
+        include_bytes!("../assets/device-art/logitech-g703.png"),
+    ),
+    (
+        "wlmouse-beast-max.png",
+        include_bytes!("../assets/device-art/wlmouse-beast-max.png"),
+    ),
+];
+
+fn bundled_photo(filename: &str) -> Option<crate::ui::canvas::MousePhoto> {
+    let (_, bytes) = BUNDLED_ART.iter().find(|(name, _)| *name == filename)?;
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    photo_from_image(image, filename)
+}
+
 /// Chiede a OpenMouse la foto del modello, la scarica (se manca) nella cache
 /// e la decodifica in RGBA. Ritorna None quando il modello non ha una foto.
 pub fn load_photo(
@@ -600,6 +631,9 @@ pub fn load_photo(
     for candidate in candidates {
         if candidate.filename == "unknown-device.png" || !safe_filename(&candidate.filename) {
             continue;
+        }
+        if let Some(photo) = bundled_photo(&candidate.filename) {
+            return Some(photo);
         }
         let target = dir.join(&candidate.filename);
         let cached = target.is_file() && std::fs::metadata(&target).is_ok_and(|m| m.len() > 0);
@@ -673,6 +707,13 @@ fn safe_filename(name: &str) -> bool {
 
 fn read_photo(path: &std::path::Path, filename: &str) -> Option<crate::ui::canvas::MousePhoto> {
     let image = image::open(path).ok()?.to_rgba8();
+    photo_from_image(image, filename)
+}
+
+fn photo_from_image(
+    image: image::RgbaImage,
+    filename: &str,
+) -> Option<crate::ui::canvas::MousePhoto> {
     let (width, height) = image.dimensions();
     // Alcune foto OpenMouse sono molto grandi (per esempio 4886x2748).
     if width == 0 || height == 0 || width > 8192 || height > 8192 {
@@ -753,5 +794,18 @@ mod tests {
         assert_eq!(photo.crop, (1, 1, 2, 2));
         assert_eq!(photo.rgba.len(), 4 * 4 * 4);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn bundled_photos_are_high_resolution() {
+        for (name, _) in BUNDLED_ART {
+            let photo = bundled_photo(name).unwrap_or_else(|| panic!("{name} non decodificata"));
+            let crop_w = photo.crop.2 - photo.crop.0 + 1;
+            let crop_h = photo.crop.3 - photo.crop.1 + 1;
+            assert!(
+                crop_h >= 1000 && crop_w >= 400,
+                "{name}: soggetto troppo piccolo ({crop_w}x{crop_h})"
+            );
+        }
     }
 }

@@ -138,7 +138,7 @@ pub const ICON_SIDEBAR: f32 = 18.0;
 pub const ICON_BUTTON: f32 = 18.0;
 pub const ICON_INLINE: f32 = 16.0;
 pub const ICON_BADGE: f32 = 14.0;
-pub const ICON_STROKE: f32 = 1.75;
+pub const ICON_STROKE: f32 = 2.0;
 pub const ICON_GRID: f32 = 24.0;
 
 // ---------------------------------------------------------------------------

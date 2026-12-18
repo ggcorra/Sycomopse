@@ -59,25 +59,22 @@ jobs:
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.4
+          tag_name: v2.3.0
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.2.4
+          name: Mouse Control Center 2.3.0
           body: |
             App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.2.4
-            - Elenco completo dei mouse supportati diviso per marca in `MOUSE_SUPPORTATI.md` (385 modelli, 74 marche), con link nel README
+            ## Novità della 2.3.0
+            - Aggiornamenti automatici: all'avvio l'app controlla le release su GitHub e, se c'è una versione nuova, mostra un popup per aggiornare e riavviare
+            - Slider più tondi, con barra del livello arrotondata
+            - Il valore degli slider cambia solo trascinando o cliccando sulla barra, non con la rotella del mouse
+            - Foto ad alta risoluzione per Logitech G502, G502 X, G502 X Plus, G703 e WLMouse Beast Max
+            - Stesse novità nella versione Linux
 
-            ## Versioni precedenti (2.2.3)
-            - Eseguibile rinominato in Mouse-Control-Center.exe, senza il vecchio nome Razer
-            - Rimosso il profilo Minecraft predefinito, anche dalle impostazioni già salvate
-            - Slider con tacche per punto di attuazione, rapid trigger e durezza click dei tasti magnetici HITS
-            - Uninstaller completo: da menu Start o App e funzionalità elimina app, impostazioni, profili, macro, cache e collegamenti
-            - Tasti magnetici Logitech PRO X2/PRO X3 SUPERSTRIKE (HITS): punto di attuazione, rapid trigger e durezza click/aptica per ogni tasto
-            - Tasti magnetici Finalmouse Starlight X (TMR): modo meccanico o TMR analogico, punto di attuazione in mm e rapid trigger in µm
-            - Nuova pagina "Tasti magnetici", visibile solo con i mouse che la supportano
-            - Foto ad alta risoluzione e layout dei tasti per Superstrike e Starlight X
-            - Driver OpenMouse con supporto ai comandi dei tasti magnetici
+            ## Versioni precedenti (2.2.4)
+            - Elenco completo dei mouse supportati diviso per marca in `MOUSE_SUPPORTATI.md` (385 modelli, 74 marche), con link nel README
+            - Versione Linux x86_64 in archivio `.tar.gz`, con binario e script di installazione
 
             ## Download
             - **Mouse-Control-Center-Setup.exe**: installer per Windows 10/11 a 64 bit. Installa l'app in `%LOCALAPPDATA%\Programs\MouseControlCenter`, crea il collegamento nel menu Start e include il disinstallatore.

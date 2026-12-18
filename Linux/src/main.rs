@@ -13,6 +13,7 @@ mod settings;
 mod shots;
 mod tray;
 mod ui;
+mod updater;
 mod views;
 
 use eframe::egui;

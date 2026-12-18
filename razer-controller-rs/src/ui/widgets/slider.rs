@@ -119,17 +119,6 @@ impl<'a> Slider<'a> {
             if response.clicked() {
                 ui.memory_mut(|memory| memory.request_focus(response.id));
             }
-            if response.hovered() {
-                let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-                if scroll.abs() > 0.0 {
-                    let delta = if scroll > 0.0 { step } else { -step };
-                    let next = (value + delta).clamp(self.min, self.max);
-                    if next != value {
-                        value = next;
-                        changed = true;
-                    }
-                }
-            }
             if response.has_focus() {
                 let delta = ui.input(|input| {
                     if input.key_pressed(Key::ArrowRight) || input.key_pressed(Key::ArrowUp) {
@@ -167,11 +156,12 @@ impl<'a> Slider<'a> {
             theme.text_muted
         };
 
-        painter.rect_filled(track, CornerRadius::ZERO, track_color);
+        let track_radius = CornerRadius::same((tokens::SLIDER_TRACK_H * 0.5).round() as u8);
+        painter.rect_filled(track, track_radius, track_color);
         let fraction = ((value - self.min) as f32 / span as f32).clamp(0.0, 1.0);
         let knob_x = track.left() + track.width() * fraction;
         let filled = Rect::from_min_max(track.min, egui::pos2(knob_x, track.max.y));
-        painter.rect_filled(filled, CornerRadius::ZERO, fill_color);
+        painter.rect_filled(filled, track_radius, fill_color);
 
         if self.ticks {
             let tick_half = tokens::SPACE_1 + 1.0;
@@ -202,7 +192,8 @@ impl<'a> Slider<'a> {
             egui::pos2(knob_x, track.center().y),
             Vec2::new(tokens::SLIDER_THUMB_W, tokens::SLIDER_THUMB_H),
         );
-        painter.rect_filled(thumb, CornerRadius::ZERO, fill_color);
+        let thumb_radius = CornerRadius::same((tokens::SLIDER_THUMB_W * 0.5).round() as u8);
+        painter.rect_filled(thumb, thumb_radius, fill_color);
         if self.enabled {
             painter.line_segment(
                 [

@@ -10,6 +10,7 @@ use crate::input::function_key_vk;
 use crate::recorder::{start_recorder, RecorderHandle};
 use crate::settings::Settings;
 use crate::ui::theme::{self as ui_theme, tokens};
+use crate::updater::{UpdateDialog, UpdateEvent, UpdateInfo, UpdatePhase};
 use eframe::egui;
 use serde_json::{json, Map, Value};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -177,6 +178,7 @@ pub enum Modal {
     SaveMacro(String),
     DeleteMacro(String),
     EditButton(ButtonEdit),
+    Update(UpdateDialog),
 }
 
 pub struct App {
@@ -254,6 +256,9 @@ pub struct App {
     was_focused: bool,
 
     pub(crate) modal: Option<Modal>,
+    pub(crate) pending_update: Option<UpdateInfo>,
+    pub(crate) updater_tx: Sender<UpdateEvent>,
+    updater_rx: Receiver<UpdateEvent>,
     tx: AppSender,
     rx: Receiver<AppEvent>,
 }
@@ -268,6 +273,7 @@ impl App {
             app.tx.clone(),
             crate::build_icon(),
         );
+        crate::updater::spawn_check(app.updater_tx.clone());
         app
     }
 
@@ -289,6 +295,7 @@ impl App {
         let worker_runtime = om_runtime.clone();
         std::thread::spawn(move || device_worker(dev_cmd_rx, dev_event_tx, worker_runtime));
         let (photo_tx, photo_rx) = channel::<(String, Option<MousePhoto>)>();
+        let (updater_tx, updater_rx) = channel::<UpdateEvent>();
         let (tx, rx) = channel();
 
         let mappings = Arc::new(RwLock::new(Value::Object(remap.clone())));
@@ -379,8 +386,50 @@ impl App {
             was_focused: true,
 
             modal: None,
+            pending_update: None,
+            updater_tx,
+            updater_rx,
             tx,
             rx,
+        }
+    }
+
+    /// Eventi del controllo aggiornamenti e del download in background.
+    fn drain_update_events(&mut self) {
+        while let Ok(event) = self.updater_rx.try_recv() {
+            match event {
+                UpdateEvent::Found(info) => {
+                    if self.modal.is_none() {
+                        self.modal = Some(Modal::Update(UpdateDialog {
+                            info,
+                            phase: UpdatePhase::Available,
+                        }));
+                    } else {
+                        self.pending_update = Some(info);
+                    }
+                }
+                UpdateEvent::Downloading => {
+                    if let Some(Modal::Update(dialog)) = self.modal.as_mut() {
+                        if !matches!(dialog.phase, UpdatePhase::Installing) {
+                            dialog.phase = UpdatePhase::Downloading;
+                        }
+                    }
+                }
+                UpdateEvent::Installing => {
+                    if let Some(Modal::Update(dialog)) = self.modal.as_mut() {
+                        dialog.phase = UpdatePhase::Installing;
+                    }
+                }
+                UpdateEvent::Error(message) => {
+                    if let Some(Modal::Update(dialog)) = self.modal.as_mut() {
+                        dialog.phase = UpdatePhase::Error(message);
+                    }
+                }
+                UpdateEvent::Restarting => {
+                    self.shutdown_threads();
+                    std::process::exit(0);
+                }
+            }
         }
     }
 
@@ -1116,6 +1165,7 @@ impl eframe::App for App {
         }
 
         self.drain_device_events();
+        self.drain_update_events();
         self.drain_app_events();
         self.tick_status(ctx);
         self.tick_pending_dpi();
@@ -1124,11 +1174,22 @@ impl eframe::App for App {
 
         crate::ui::shell::draw(self, ctx);
         self.modals_ui(ctx);
+        if self.modal.is_none() {
+            if let Some(info) = self.pending_update.take() {
+                self.modal = Some(Modal::Update(UpdateDialog {
+                    info,
+                    phase: UpdatePhase::Available,
+                }));
+            }
+        }
         self.show_toast(ctx);
 
         // Un risveglio al secondo riceve gli eventi del worker hardware e la
         // batteria; piu' frequente solo quando c'e' qualcosa da mostrare.
-        let busy = self.toast.is_some() || self.device_connecting || self.pending_dpi.is_some();
+        let busy = self.toast.is_some()
+            || self.device_connecting
+            || self.pending_dpi.is_some()
+            || matches!(self.modal, Some(Modal::Update(_)));
         ctx.request_repaint_after(Duration::from_millis(if busy { 250 } else { 1000 }));
     }
 

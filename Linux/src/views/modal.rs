@@ -2,6 +2,7 @@
 
 use crate::app::{App, Modal};
 use crate::ui::theme::{self, tokens, Theme};
+use crate::updater::{UpdateDialog, UpdatePhase};
 use crate::ui::widgets::{
     button::Button,
     input::{number_input, text_input, text_input_mono},
@@ -89,9 +90,97 @@ fn name_dialog(
 }
 
 impl App {
+    /// Popup di aggiornamento: avviso, download, installazione ed errori.
+    fn update_dialog_ui(&mut self, ctx: &egui::Context, mut dialog: UpdateDialog) {
+        let theme = Theme::load(ctx);
+        let mut start_update = false;
+        let mut dismiss = false;
+        let close = Dialog::new("app_update", "Aggiornamento disponibile").show(ctx, |ui| {
+            let _ = text::caption(
+                ui,
+                &format!(
+                    "È disponibile la versione {} (hai la versione {}).",
+                    dialog.info.version,
+                    crate::updater::current_version()
+                ),
+            );
+            ui.add_space(tokens::SPACE_2);
+            match &dialog.phase {
+                UpdatePhase::Available => {
+                    let _ = text::hint(
+                        ui,
+                        "L'app scarica la nuova versione, si chiude e si riavvia.",
+                    );
+                    ui.add_space(tokens::SPACE_4);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.add(Button::primary("Aggiorna e riavvia")).clicked() {
+                                    start_update = true;
+                                }
+                                if ui.add(Button::secondary("Più tardi")).clicked() {
+                                    dismiss = true;
+                                }
+                            },
+                        );
+                    });
+                }
+                UpdatePhase::Downloading => {
+                    let _ = text::hint(ui, "Scarico l'aggiornamento...");
+                }
+                UpdatePhase::Installing => {
+                    let _ = text::hint(ui, "Installazione e riavvio in corso...");
+                }
+                UpdatePhase::Error(message) => {
+                    ui.label(
+                        RichText::new(message)
+                            .font(theme::font_small())
+                            .color(theme.error),
+                    );
+                    ui.add_space(tokens::SPACE_4);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if ui.add(Button::primary("Riprova")).clicked() {
+                                    start_update = true;
+                                }
+                                if ui.add(Button::secondary("Chiudi")).clicked() {
+                                    dismiss = true;
+                                }
+                            },
+                        );
+                    });
+                }
+            }
+        });
+        let waiting = matches!(
+            dialog.phase,
+            UpdatePhase::Downloading | UpdatePhase::Installing
+        );
+        if close && !waiting {
+            dismiss = true;
+        }
+        if start_update {
+            dialog.phase = UpdatePhase::Downloading;
+            crate::updater::spawn_update(self.updater_tx.clone(), dialog.info.clone());
+        }
+        if !dismiss {
+            self.modal = Some(Modal::Update(dialog));
+        }
+    }
+
     pub(crate) fn modals_ui(&mut self, ctx: &egui::Context) {
-        let Some(mut modal) = self.modal.take() else {
+        let Some(taken) = self.modal.take() else {
             return;
+        };
+        let mut modal = match taken {
+            Modal::Update(dialog) => {
+                self.update_dialog_ui(ctx, dialog);
+                return;
+            }
+            other => other,
         };
         let macro_names: Vec<String> = self.macros.keys().cloned().collect();
         let step_count = self.steps.len();
@@ -105,6 +194,7 @@ impl App {
             Modal::SaveMacro(_) => "Salva macro",
             Modal::DeleteMacro(_) => "Elimina macro",
             Modal::EditButton(_) => "Configura tasto",
+            Modal::Update(_) => "Aggiornamento disponibile",
         };
 
         let close = Dialog::new("app_modal", title).show(ctx, |ui| {
@@ -257,6 +347,7 @@ impl App {
                         }
                     }
                 }
+                Modal::Update(_) => {}
             }
         });
 
@@ -273,6 +364,7 @@ impl App {
                         self.modal = Some(Modal::EditButton(edit));
                     }
                 }
+                Modal::Update(_) => {}
             }
         } else if !cancelled && !close {
             self.modal = Some(modal);
