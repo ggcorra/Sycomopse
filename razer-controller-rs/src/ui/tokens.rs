@@ -134,7 +134,7 @@ pub const FOCUS_W: f32 = 2.0;
 pub const SCROLLBAR_W: f32 = 6.0;
 
 /// Icone: 18 nella sidebar, 18 nei bottoni, 16 inline, 14 nei badge.
-pub const ICON_SIDEBAR: f32 = 18.0;
+pub const ICON_SIDEBAR: f32 = 24.0;
 pub const ICON_BUTTON: f32 = 18.0;
 pub const ICON_INLINE: f32 = 16.0;
 pub const ICON_BADGE: f32 = 14.0;

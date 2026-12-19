@@ -1428,6 +1428,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "mouse-control-center"
+version = "2.3.1"
+dependencies = [
+ "eframe",
+ "futures",
+ "futures-timer",
+ "image",
+ "openmouse-hid",
+ "rquickjs",
+ "rquickjs-sys",
+ "serde",
+ "serde_json",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2032,22 +2048,6 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
-
-[[package]]
-name = "mouse-control-center"
-version = "2.3.0"
-dependencies = [
- "eframe",
- "futures",
- "futures-timer",
- "image",
- "openmouse-hid",
- "rquickjs",
- "rquickjs-sys",
- "serde",
- "serde_json",
- "windows 0.61.3",
-]
 
 [[package]]
 name = "redox_syscall"

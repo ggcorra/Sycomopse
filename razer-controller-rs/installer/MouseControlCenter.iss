@@ -3,7 +3,7 @@
 ; Compilare con Inno Setup 6: ISCC.exe MouseControlCenter.iss
 
 #define MyAppName "Mouse Control Center"
-#define MyAppVersion "2.3.0"
+#define MyAppVersion "2.3.1"
 #define MyAppExeName "Mouse-Control-Center.exe"
 
 [Setup]
@@ -12,7 +12,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=ggcorra
-VersionInfoVersion=2.3.0.0
+VersionInfoVersion=2.3.1.0
 VersionInfoProductName={#MyAppName}
 VersionInfoDescription=Installazione di {#MyAppName}
 DefaultDirName={localappdata}\Programs\MouseControlCenter
