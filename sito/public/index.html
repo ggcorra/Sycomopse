@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>Mouse Control Center — Scarica per Windows e Linux</title>
+<meta name="description" content="Mouse Control Center: DPI, polling, batteria, tasti, macro e tasti magnetici per 385 mouse OpenMouse. App gratuita per Windows 10 e 11 e per Linux.">
+<meta property="og:title" content="Mouse Control Center">
+<meta property="og:description" content="Controlla il tuo mouse sotto ogni aspetto. DPI, polling, batteria, tasti, macro e tasti magnetici per 385 mouse. Gratis per Windows e Linux.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="font/IBMPlexSans-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="font/IBMPlexSans-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="font/JetBrainsMono-Medium.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="stile.css">
+<script defer src="js/dati-mouse.js"></script>
+<script defer src="script.js"></script>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-mouse" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="2" width="13" height="20" rx="6.5" stroke-width="2"/><path d="M5.5 11H18.5" stroke-width="2"/><path d="M12 2V4.3M12 8.7V11" stroke-width="2" stroke-linecap="butt"/><rect x="11.05" y="4.15" width="1.9" height="4.7" rx="0.95" stroke-width="0.8"/></g></symbol>
+  <symbol id="i-crosshair" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.75"/><path d="M12 1.5V7.25M12 16.75V22.5M1.5 12H7.25M16.75 12H22.5"/></g></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.2 15.2V8.4A1.8 1.8 0 0 1 4.8 8.4V15.9A1.85 1.85 0 0 0 8.5 15.9V3.65A1.9 1.9 0 0 1 12.3 3.65V20.35A1.9 1.9 0 0 0 16.1 20.35V8.4A1.9 1.9 0 0 1 19.9 8.4V15.9A1.45 1.45 0 0 0 22.8 15.9V8.6"/></g></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 7.1L21.5 11.9L15.6 13.8L12.5 20.9Z"/><path d="M7.4 3.2V2M4.78 4.28L3.94 3.44M10.02 4.28L10.86 3.44M3.7 6.9H2.5M4.78 9.52L3.94 10.36"/></g></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="5.2" width="17.6" height="13.6" rx="3.4"/><path d="M7 8.6L10.4 11.8L7 15M12.4 15H16.5"/></g></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><path d="M12 3.7H10.65V7.55Q10.65 8.28 10.05 8.77L6.26 11.75L7.74 13.65L12.74 9.75V3.7Z"/><path d="M12 3.7H13.35V7.55Q13.35 8.28 13.95 8.77L17.74 11.75L16.26 13.65L11.26 9.75V3.7Z"/><path d="M10.7 8.3H13.3V15.7H10.7Z"/><path d="M8.9 15.5H15.1L12 20.3Z"/><path d="M5.53 10.74L3.8 15.1L8.47 14.66Z"/><path d="M18.47 10.74L20.2 15.1L15.53 14.66Z"/></g></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15.2V5.4A2.6 2.6 0 0 0 15.4 2.8H14V2.4A0.9 0.9 0 0 0 13.1 1.5H10.9A0.9 0.9 0 0 0 10 2.4V2.8H8.5A2.6 2.6 0 0 0 5.9 5.4V19.6A2.6 2.6 0 0 0 8.5 22.2H15.4A2.6 2.6 0 0 0 18 19.6"/><path d="M13.6 8.6L8.9 13H11.8L10.4 18L15.4 12.7H12.4Z" fill="currentColor" stroke-width="0.8"/></g></symbol>
+  <symbol id="i-magnet" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><g transform="translate(16.3 8.6) rotate(45)"><path d="M-7.3 5.3V0A7.3 7.3 0 0 1 7.3 0V5.3H3.4V0A3.4 3.4 0 0 0 -3.4 0V5.3Z"/><path d="M-7.3 6.3H-3.4V7.9H-7.3Z"/><path d="M3.4 6.3H7.3V7.9H3.4Z"/></g><path d="M2.3 14.7H4.2M4.8 16.6L2.9 18.7M8.1 16.8V19.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2V21.6M6.2 15.9L12 21.6L17.8 15.9"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1.5V17.6M6.3 11.8L12 17.6L17.7 11.8"/><path d="M1.6 16.4V20.2A2.6 2.6 0 0 0 4.2 22.8H19.8A2.6 2.6 0 0 0 22.4 20.2V16.4"/></g></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10.4"/><path d="M12 10.9V17.6"/></g><circle cx="12" cy="6.8" r="1.75" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="7.2" width="14.2" height="14.6" rx="3.2"/><path d="M7 2.6H19A2.8 2.8 0 0 1 21.8 5.4V13.8A2.8 2.8 0 0 1 19 16.6H18.1"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 11.8L9.2 18.4L21.9 4.7"/></g></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 2H21.6V21.6M21.6 2L2.2 21.6"/></g></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="8.3"/><path d="M15.9 15.9L21.5 21.5"/></g></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 2.5H15L12.6 8.7H18.1L7.2 21.6L11.6 13.4H5.6Z"/></g></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1.4L19.5 5.5L12 9.6L4.5 5.5Z"/><path d="M2.9 8.7L9.6 12.2V22.2L2.9 18.7Z"/><path d="M21.1 8.7L14.4 12.2V22.2L21.1 18.7Z"/></g></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.65 8.85A9.2 9.2 0 1 0 20.2 16.18"/><path d="M20.65 4.4V8.85H15.9"/></g></symbol>
+</svg>
+
+<a class="salta" href="#contenuto">Vai al contenuto</a>
+
+<div class="app">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" aria-label="Navigazione">
+    <div class="sidebar-testa">
+      <span class="logo" aria-hidden="true"><svg class="icona"><use href="#i-mouse"/></svg></span>
+      <span class="sidebar-nome">Mouse Control Center</span>
+    </div>
+
+    <nav class="nav" aria-label="Sezioni del sito">
+      <div class="nav-gruppo">
+        <p class="overline">App</p>
+        <a class="nav-voce" href="#panoramica" data-sezione="panoramica"><svg class="icona" aria-hidden="true"><use href="#i-mouse"/></svg>Panoramica</a>
+        <a class="nav-voce" href="#funzioni" data-sezione="funzioni"><svg class="icona" aria-hidden="true"><use href="#i-crosshair"/></svg>Funzioni</a>
+        <a class="nav-voce" href="#schermate" data-sezione="schermate"><svg class="icona" aria-hidden="true"><use href="#i-settings"/></svg>Schermate</a>
+      </div>
+      <div class="nav-gruppo">
+        <p class="overline">Supporto</p>
+        <a class="nav-voce" href="#mouse" data-sezione="mouse"><svg class="icona" aria-hidden="true"><use href="#i-pointer"/></svg>Mouse supportati</a>
+        <a class="nav-voce" href="#versioni" data-sezione="versioni"><svg class="icona" aria-hidden="true"><use href="#i-rotate"/></svg>Versioni</a>
+        <a class="nav-voce" href="#requisiti" data-sezione="requisiti"><svg class="icona" aria-hidden="true"><use href="#i-info"/></svg>Requisiti</a>
+      </div>
+      <div class="nav-gruppo">
+        <p class="overline">Scarica</p>
+        <a class="nav-voce" href="https://github.com/ggcorra/Sycomopse/releases/download/v2.3.1/Mouse-Control-Center-Setup.exe"><svg class="icona" aria-hidden="true"><use href="#i-download"/></svg>Installer Windows</a>
+        <a class="nav-voce" href="https://github.com/ggcorra/Sycomopse/releases/download/v2.3.1/Mouse-Control-Center.exe"><svg class="icona" aria-hidden="true"><use href="#i-download"/></svg>Versione portabile</a>
+        <a class="nav-voce" href="download/Mouse-Control-Center-Linux.tar.gz" download><svg class="icona" aria-hidden="true"><use href="#i-download"/></svg>Linux (tar.gz)</a>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- TESTATA MOBILE -->
+  <header class="testata-mobile">
+    <span class="logo" aria-hidden="true"><svg class="icona"><use href="#i-mouse"/></svg></span>
+    <span class="sidebar-nome">Mouse Control Center</span>
+    <a class="bottone primario piccolo" href="#scarica">Scarica</a>
+  </header>
+
+  <!-- COLONNA CENTRALE -->
+  <div class="colonna">
+    <header class="topbar">
+      <p class="topbar-titolo" id="titolo-sezione">Panoramica</p>
+      <div class="topbar-destra">
+        <span class="overline">Sistema</span>
+        <span class="sistema-riquadro">Windows · Linux</span>
+      </div>
+    </header>
+
+    <main id="contenuto">
+
+      <!-- PANORAMICA -->
+      <section id="panoramica" class="hero" aria-labelledby="titolo-hero">
+        <div class="hero-testo">
+          <h1 id="titolo-hero">Controlla il tuo mouse<br>sotto ogni aspetto</h1>
+        </div>
+
+        <div class="vetrina">
+          <p class="vetrina-aiuto">Scegli un numero sul mouse</p>
+          <div class="vetrina-scena">
+            <div class="vetrina-mouse">
+              <img src="img/mouse-razer.png" width="600" height="600" alt="Razer Viper V3 Pro visto dall'alto" fetchpriority="high">
+              <button class="hotspot" type="button" data-funzione="tasti" style="--x:41%;--y:25%" aria-pressed="false" aria-label="Tasti">01</button>
+              <button class="hotspot" type="button" data-funzione="macro" style="--x:59%;--y:25%" aria-pressed="false" aria-label="Macro">02</button>
+              <button class="hotspot" type="button" data-funzione="polling" style="--x:50%;--y:16.5%" aria-pressed="false" aria-label="Polling">03</button>
+              <button class="hotspot" type="button" data-funzione="sensore" style="--x:32%;--y:43.5%" aria-pressed="true" aria-label="Sensore">04</button>
+              <button class="hotspot" type="button" data-funzione="batteria" style="--x:31%;--y:51.5%" aria-pressed="false" aria-label="Batteria">05</button>
+              <div class="annotazione" aria-hidden="true">
+                <span class="annotazione-punto"></span>
+                <span class="annotazione-linea"></span>
+                <span class="annotazione-testo">
+                  <span id="annotazione-etichetta">Sensore</span>
+                  <span class="annotazione-valore" id="annotazione-valore">1600 DPI</span>
+                </span>
+              </div>
+            </div>
+          </div>
+          <p class="vetrina-descrizione" id="vetrina-descrizione" aria-live="polite">Scegli i DPI con lo slider o con i valori rapidi. Il mouse cambia subito, senza premere Salva.</p>
+        </div>
+
+        <ul class="numeri" aria-label="Numeri chiave">
+          <li><span class="numero-valore">385</span><span class="numero-nome">modelli supportati</span></li>
+          <li><span class="numero-valore">74</span><span class="numero-nome">marche</span></li>
+          <li><span class="numero-valore">9,7 MB</span><span class="numero-nome">installer</span></li>
+          <li><span class="numero-valore">AGPL-3.0</span><span class="numero-nome">licenza libera</span></li>
+        </ul>
+      </section>
+
+      <!-- FUNZIONI -->
+      <section id="funzioni" class="sezione" aria-labelledby="titolo-funzioni">
+        <header class="sezione-testa">
+          <h2 id="titolo-funzioni">Funzioni</h2>
+        </header>
+        <div class="funzioni">
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-crosshair"/></svg>
+            <div>
+              <h3>Sensore</h3>
+              <p>Da 100 a 44.000 DPI secondo il modello. Slider, valori rapidi e numero esatto: il mouse cambia subito.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-pulse"/></svg>
+            <div>
+              <h3>Polling</h3>
+              <p>Da 125 a 8000 Hz secondo il modello, con l'intervallo in millisecondi calcolato accanto alla frequenza.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-pointer"/></svg>
+            <div>
+              <h3>Tasti</h3>
+              <p>Rimappa ogni tasto con un'azione, un tasto della tastiera o una combinazione. I tasti fissi restano segnati sulla foto.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-terminal"/></svg>
+            <div>
+              <h3>Macro</h3>
+              <p>Registra sequenze con movimenti, clic e ritardi. <kbd>F9</kbd> registra, <kbd>F10</kbd> riproduce, anche con altre finestre aperte.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-bolt"/></svg>
+            <div>
+              <h3>Autoclicker</h3>
+              <p>Clic al secondo, tasto e modalità. Si accende e si spegne con <kbd>F6</kbd> mentre l'app è in background.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-battery"/></svg>
+            <div>
+              <h3>Batteria</h3>
+              <p>Livello in tempo reale e stato di carica. Un avviso quando la batteria scende sotto la soglia che scegli.</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-magnet"/></svg>
+            <div>
+              <h3>Tasti magnetici</h3>
+              <p>Punto di attuazione, rapid trigger e durezza click per Logitech PRO X2 e PRO X3 SUPERSTRIKE (HITS) e Finalmouse Starlight X (TMR).</p>
+            </div>
+          </article>
+          <article class="funzione">
+            <svg class="icona" aria-hidden="true"><use href="#i-layers"/></svg>
+            <div>
+              <h3>Profili</h3>
+              <p>Un profilo per ogni gioco. <kbd>F7</kbd> passa al successivo e ogni modifica viene salvata in automatico.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SCHERMATE -->
+      <section id="schermate" class="sezione" aria-labelledby="titolo-schermate">
+        <header class="sezione-testa">
+          <h2 id="titolo-schermate">Schermate</h2>
+        </header>
+        <div class="schede" role="tablist" aria-label="Schermate dell'app">
+          <button class="scheda" type="button" role="tab" id="tab-sensore" aria-controls="schermata-sensore" aria-selected="true" data-scheda="sensore">Sensore</button>
+          <button class="scheda" type="button" role="tab" id="tab-polling" aria-controls="schermata-polling" aria-selected="false" tabindex="-1" data-scheda="polling">Polling</button>
+          <button class="scheda" type="button" role="tab" id="tab-tasti" aria-controls="schermata-tasti" aria-selected="false" tabindex="-1" data-scheda="tasti">Tasti</button>
+          <button class="scheda" type="button" role="tab" id="tab-magnetici" aria-controls="schermata-magnetici" aria-selected="false" tabindex="-1" data-scheda="magnetici">Tasti magnetici</button>
+          <button class="scheda" type="button" role="tab" id="tab-macro" aria-controls="schermata-macro" aria-selected="false" tabindex="-1" data-scheda="macro">Macro</button>
+          <button class="scheda" type="button" role="tab" id="tab-batteria" aria-controls="schermata-batteria" aria-selected="false" tabindex="-1" data-scheda="batteria">Batteria</button>
+        </div>
+        <div class="schermate">
+          <figure class="schermata" id="schermata-sensore" role="tabpanel" aria-labelledby="tab-sensore" data-scheda="sensore">
+            <div class="cornice"><img src="img/schermate/01-razer-viper-v3-pro.webp" width="1600" height="1000" alt="Pagina Sensore dell'app con il Razer Viper V3 Pro: 1600 DPI, valori rapidi e profili." fetchpriority="high" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Sensore</strong> · Razer Viper V3 Pro: DPI, valori rapidi e profili.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+          <figure class="schermata" id="schermata-polling" role="tabpanel" aria-labelledby="tab-polling" data-scheda="polling" hidden>
+            <div class="cornice"><img src="img/schermate/11-xm2-8k-polling.webp" width="1600" height="1000" alt="Pagina Polling dell'app con l'Endgame Gear XM2 8K a 8000 Hz." loading="lazy" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Polling</strong> · Endgame Gear XM2 8K: frequenze fino a 8000 Hz e latenza in millisecondi.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+          <figure class="schermata" id="schermata-tasti" role="tabpanel" aria-labelledby="tab-tasti" data-scheda="tasti" hidden>
+            <div class="cornice"><img src="img/schermate/13-logitech-g502-tasti.webp" width="1600" height="1000" alt="Pagina Tasti dell'app con il Logitech G502 X PLUS: hotspot numerati e rimappatura." loading="lazy" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Tasti</strong> · Logitech G502 X PLUS: hotspot numerati sulla foto e rimappatura.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+          <figure class="schermata" id="schermata-magnetici" role="tabpanel" aria-labelledby="tab-magnetici" data-scheda="magnetici" hidden>
+            <div class="cornice"><img src="img/schermate/18-logitech-pro-x2-superstrike-tasti-magnetici.webp" width="1600" height="1000" alt="Pagina Tasti magnetici dell'app con il Logitech PRO X2 SUPERSTRIKE: punto di attuazione, rapid trigger e durezza click." loading="lazy" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Tasti magnetici</strong> · Logitech PRO X2 SUPERSTRIKE: attuazione, rapid trigger e durezza click.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+          <figure class="schermata" id="schermata-macro" role="tabpanel" aria-labelledby="tab-macro" data-scheda="macro" hidden>
+            <div class="cornice"><img src="img/schermate/12-wlmouse-macro.webp" width="1600" height="1000" alt="Pagina Macro dell'app con il WLMouse Beast Max." loading="lazy" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Macro</strong> · WLMouse Beast Max: libreria, registrazione e riproduzione.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+          <figure class="schermata" id="schermata-batteria" role="tabpanel" aria-labelledby="tab-batteria" data-scheda="batteria" hidden>
+            <div class="cornice"><img src="img/schermate/08-razer-batteria.webp" width="1600" height="1000" alt="Pagina Batteria dell'app con il Razer Viper V3 Pro." loading="lazy" decoding="async"></div>
+            <figcaption class="didascalia-schermata"><span><strong>Batteria</strong> · Razer Viper V3 Pro: carica, stato e soglia di avviso.</span><span class="mono">1600 × 1000</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- MOUSE SUPPORTATI -->
+      <section id="mouse" class="sezione" aria-labelledby="titolo-mouse">
+        <header class="sezione-testa">
+          <h2 id="titolo-mouse">Mouse supportati</h2>
+          <a class="testa-link" href="https://github.com/ggcorra/Sycomopse/blob/main/MOUSE_SUPPORTATI.md">Elenco in Markdown <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </header>
+        <div class="cerca-riga">
+          <label class="cerca">
+            <span class="solo-lettori">Cerca una marca o un modello</span>
+            <svg class="icona cerca-icona" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="cerca-mouse" placeholder="Cerca marca o modello" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="mono contro" id="conteggio-mouse" role="status" aria-live="polite">385 modelli in 74 brand</p>
+        </div>
+        <div class="elenco-mouse" id="elenco-mouse" tabindex="0" role="region" aria-label="Elenco dei mouse supportati per marca"><div class="elenco-mouse-interno" id="elenco-mouse-interno"></div></div>
+        <div class="vuoto" id="vuoto-mouse" hidden>
+          <svg class="icona" aria-hidden="true"><use href="#i-info"/></svg>
+          <p><strong>Nessun modello trovato.</strong> Prova con il nome della marca o del modello. L'app può comunque rilevare un mouse non in elenco, in modo parziale.</p>
+        </div>
+        <p class="nota">Le funzioni disponibili dipendono dal modello e dal driver: DPI, polling, batteria, rimappatura tasti, macro, autoclicker e tasti magnetici. Alcuni mouse funzionano solo via cavo o solo con il ricevitore USB. Se un modello non compare, l'app può comunque rilevarlo e usarlo in modo parziale.</p>
+        <noscript><p class="nota">Per cercare nell'elenco serve JavaScript. Puoi leggere l'elenco completo in <a href="https://github.com/ggcorra/Sycomopse/blob/main/MOUSE_SUPPORTATI.md">MOUSE_SUPPORTATI.md</a> su GitHub.</p></noscript>
+      </section>
+
+      <!-- VERSIONI -->
+      <section id="versioni" class="sezione" aria-labelledby="titolo-versioni">
+        <header class="sezione-testa">
+          <h2 id="titolo-versioni">Versioni</h2>
+          <a class="testa-link" href="https://github.com/ggcorra/Sycomopse/releases">Tutte le release <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </header>
+        <article class="rilascio">
+          <div class="rilascio-lato">
+            <p class="versione-numero">v2.3.1</p>
+            <p class="versione-data">19 dicembre 2026</p>
+            <p class="stato"><span class="quadrato pieno" aria-hidden="true"></span> Versione attuale</p>
+          </div>
+          <div class="rilascio-corpo">
+            <h3 class="rilascio-titolo">Novità della 2.3.1</h3>
+            <ul class="punti">
+              <li>Icone della barra laterale più grandi e più leggibili.</li>
+              <li>Icona dei Tasti magnetici riportata al disegno originale.</li>
+              <li>Stesse novità nella versione Linux.</li>
+            </ul>
+            <details class="precedenti">
+              <summary>Versioni precedenti (2.3.0) <svg class="icona icona-freccia" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+              <ul class="punti punti-secondari">
+                <li>Aggiornamenti automatici: all'avvio l'app controlla le release su GitHub e, se c'è una versione nuova, mostra un popup per aggiornare e riavviare.</li>
+                <li>Slider più tondi, con barra del livello arrotondata.</li>
+                <li>Il valore degli slider cambia solo trascinando o cliccando sulla barra, non con la rotella del mouse.</li>
+                <li>Foto ad alta risoluzione per Logitech G502, G502 X, G502 X Plus, G703 e WLMouse Beast Max.</li>
+              </ul>
+            </details>
+            <a class="bottone secondario piccolo" href="https://github.com/ggcorra/Sycomopse/releases/tag/v2.3.1">Apri la release su GitHub <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+        </article>
+      </section>
+
+      <!-- REQUISITI -->
+      <section id="requisiti" class="sezione" aria-labelledby="titolo-requisiti">
+        <header class="sezione-testa">
+          <h2 id="titolo-requisiti">Requisiti</h2>
+        </header>
+        <div class="requisiti">
+          <dl class="requisiti-elenco">
+            <div><dt>Sistema</dt><dd>Windows 10/11 a 64 bit oppure Linux x86_64</dd></div>
+            <div><dt>Collegamento</dt><dd>Ricevitore USB o Bluetooth</dd></div>
+            <div><dt>Installazione</dt><dd>Per utente. Su Windows senza permessi di amministratore; su Linux lo script chiede sudo per la regola udev</dd></div>
+            <div><dt>Prime foto</dt><dd>Serve internet al primo uso di un modello</dd></div>
+            <div><dt>Licenza</dt><dd>AGPL-3.0-or-later</dd></div>
+          </dl>
+          <div class="note">
+            <p class="overline">Note</p>
+            <p>Se Synapse, G HUB o un altro software del mouse è aperto, può bloccare l'accesso al mouse. Chiudilo prima di usare l'app.</p>
+            <p>Nei giochi con anti-cheat i tasti rimappati possono non funzionare: avvia l'app come amministratore.</p>
+            <p>La X chiude la finestra nell'area di notifica e la rimappatura continua. Da lì puoi riaprire l'app o chiuderla del tutto.</p>
+            <p>Su Linux servono i permessi per uinput, evdev e hidraw: li imposta lo script di installazione nel pacchetto. Dopo l'installazione, se l'utente viene aggiunto al gruppo input, esci e rientra nella sessione.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOOTER -->
+      <footer class="footer">
+        <p class="footer-testo">Mouse Control Center v2.3.1<br><span>© 2026 ggcorra · Licenza AGPL-3.0-or-later · driver OpenMouse</span></p>
+        <nav class="footer-link" aria-label="Collegamenti esterni">
+          <a href="https://github.com/ggcorra/Sycomopse">Codice su GitHub</a>
+          <a href="https://github.com/OpenMouse-Project/openmouse">OpenMouse</a>
+          <a href="https://github.com/ggcorra/Sycomopse/blob/main/LICENSE">Licenza</a>
+        </nav>
+      </footer>
+
+    </main>
+  </div>
+
+  <!-- PANNELLO SCARICA -->
+  <aside class="pannello" id="scarica" aria-label="Scarica Mouse Control Center">
+    <section class="pannello-sezione">
+      <p class="overline">Scarica</p>
+      <div class="riquadro-scarica">
+        <p class="lettura"><span class="lettura-valore">9,7</span><span class="lettura-unita">MB</span></p>
+        <p class="file-nome mono">Mouse-Control-Center-Setup.exe</p>
+        <a class="bottone primario largo" href="https://github.com/ggcorra/Sycomopse/releases/download/v2.3.1/Mouse-Control-Center-Setup.exe">
+          <svg class="icona" aria-hidden="true"><use href="#i-download"/></svg>Scarica per Windows
+        </a>
+        <a class="bottone secondario largo" href="https://github.com/ggcorra/Sycomopse/releases/download/v2.3.1/Mouse-Control-Center.exe">
+          <span>Versione portabile</span><span class="mono bottone-meta">15,8 MB</span>
+        </a>
+        <div class="riquadro-sistema">
+          <p class="overline">Linux · x86_64</p>
+          <p class="file-nome mono">Mouse-Control-Center-Linux.tar.gz</p>
+          <a class="bottone secondario largo" href="download/Mouse-Control-Center-Linux.tar.gz" download>
+            <span class="bottone-gruppo"><svg class="icona" aria-hidden="true"><use href="#i-download"/></svg>Scarica per Linux</span>
+            <span class="mono bottone-meta">10,9 MB</span>
+          </a>
+        </div>
+        <p class="riquadro-nota mono">v2.3.1 · 19 dicembre 2026</p>
+      </div>
+      <p class="pannello-nota">Windows: installer per utente, include il disinstallatore. Linux: archivio <code>.tar.gz</code> con script di installazione.</p>
+    </section>
+
+    <section class="pannello-sezione pannello-collegamenti">
+      <p class="overline">Collegamenti</p>
+      <a class="collegamento" href="https://github.com/ggcorra/Sycomopse/releases">Tutte le release <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <a class="collegamento" href="https://github.com/ggcorra/Sycomopse/blob/main/MOUSE_SUPPORTATI.md">Elenco mouse supportati <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <a class="collegamento" href="https://github.com/OpenMouse-Project/openmouse">OpenMouse <svg class="icona icona-14" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </section>
+  </aside>
+
+</div>
+
+</body>
+</html>
