@@ -1,4 +1,4 @@
-//! Interruttore meccanico 36x20: binario netto e cursore quadrato, snap immediato.
+//! Interruttore 36x20: binario a pillola come gli slider e cursore tondo, snap immediato.
 
 use crate::ui::theme::Theme;
 use crate::ui::tokens;
@@ -26,7 +26,7 @@ pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response 
         response.mark_changed();
     }
 
-    let radius = CornerRadius::same(tokens::RADIUS_CONTROL as u8);
+    let radius = CornerRadius::same((tokens::TOGGLE_H * 0.5).round() as u8);
     let painter = ui.painter().clone();
     let on = *value;
     let hovered = enabled && response.hovered();
@@ -60,10 +60,11 @@ pub fn toggle_enabled(ui: &mut Ui, value: &mut bool, enabled: bool) -> Response 
         egui::pos2(x, rect.center().y - tokens::TOGGLE_KNOB * 0.5),
         Vec2::splat(tokens::TOGGLE_KNOB),
     );
-    painter.rect_filled(knob_rect, CornerRadius::ZERO, knob);
+    let knob_radius = CornerRadius::same((tokens::TOGGLE_KNOB * 0.5).round() as u8);
+    painter.rect_filled(knob_rect, knob_radius, knob);
 
     if enabled && response.has_focus() {
-        focus_ring(&painter, rect, tokens::RADIUS_CONTROL as u8, theme.accent);
+        focus_ring(&painter, rect, (tokens::TOGGLE_H * 0.5).round() as u8, theme.accent);
     }
 
     if enabled {
