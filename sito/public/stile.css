@@ -414,25 +414,6 @@ input {
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
-.topbar-destra {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.sistema-riquadro {
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  padding: 0 12px;
-  background: var(--input);
-  border: 1px solid var(--bordo);
-  border-radius: var(--raggio);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
 .colonna {
   min-width: 0;
 }
@@ -763,11 +744,6 @@ kbd {
 .didascalia-schermata strong {
   font-weight: 500;
   color: var(--testo);
-}
-.didascalia-schermata .mono {
-  font-size: 11px;
-  color: var(--testo-3);
-  white-space: nowrap;
 }
 
 /* Mouse supportati -------------------------------------------------------- */

@@ -549,15 +549,15 @@ fn render_simulated_brands() {
     app.page = Page::Battery;
     save(&mut app, 1240.0, 780.0, true, "10-razer-drawer-1240x780.png");
 
-    // Polling a 8000 Hz su XM2 8K (select a 7 frequenze, latenza 0.125 ms).
-    let endgame = sim("endgame-gear-xm2-8k");
-    let endgame_photo = crate::openmouse::load_photo(
+    // Polling a 8000 Hz su Lamzu Maya X (select a 5 frequenze, latenza 0.125 ms).
+    let lamzu = sim("lamzu-maya-x");
+    let lamzu_photo = crate::openmouse::load_photo(
         &runtime,
-        &device_key(endgame),
-        endgame.name,
+        &device_key(lamzu),
+        lamzu.name,
     );
-    let mut app = build_app(settings_path, endgame, endgame_photo, Page::Polling);
-    save(&mut app, 1600.0, 1000.0, false, "11-xm2-8k-polling.png");
+    let mut app = build_app(settings_path, lamzu, lamzu_photo, Page::Polling);
+    save(&mut app, 1600.0, 1000.0, false, "11-lamzu-maya-x-polling.png");
 
     // WLMouse in carica, pagina Macro.
     let wlmouse = sim("wlmouse-beast-max");
