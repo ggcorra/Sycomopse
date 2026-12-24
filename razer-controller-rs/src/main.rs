@@ -6,6 +6,7 @@ mod engine;
 mod events;
 mod hook;
 mod input;
+mod keyboard;
 mod openmouse;
 #[cfg(test)]
 mod protocol;

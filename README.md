@@ -1,16 +1,35 @@
 # Mouse Control Center (Rust)
 
 Applicazione desktop per Windows 11 per il controllo dei mouse supportati da
-**OpenMouse**: DPI, frequenza di polling, batteria, rimappatura tasti, macro e
-autoclicker. Mostra la foto del modello collegato.
+**OpenMouse** e delle tastiere supportate da **OpenKey**: DPI, frequenza di
+polling, LED, batteria, rimappatura tasti, macro e autoclicker. Mostra la foto
+del modello collegato.
+
+All'avvio si sceglie il dispositivo da configurare, in stile Logitech: schede
+per mouse e tastiere, con stato di connessione e batteria. Le cuffie non sono
+in elenco.
 
 Scritta in Rust con GUI `egui`/`eframe`; i driver dei mouse vengono dal bundle
-JavaScript di `@openmouse/protocol` eseguito in QuickJS, con trasporto HID
-tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
+JavaScript di `@openmouse/protocol` e quelli delle tastiere dal bundle di
+OpenKey, eseguiti in QuickJS, con trasporto HID tramite `openmouse-hid`
+(hidapi). L'input nativo usa Win32.
 
 > **Versione Linux:** la cartella [`Linux/`](Linux/README.md) contiene la versione
 > per Linux (X11 e Wayland) con HID OpenMouse, rimappatura tasti evdev/uinput,
 > macro e script di installazione.
+
+Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenco mouse).
+
+## Novità (2.4.0)
+
+- **Scelta del dispositivo**: all'avvio l'app mostra una griglia di schede per
+  mouse e tastiere, con nome, marca, collegamento e batteria. Le cuffie non
+  compaiono.
+- **Tastiere con OpenKey**: macro, assegnazione e riassegnazione tasti,
+  scorciatoie e combinazioni, frequenza di polling, LED e batteria per i
+  modelli wireless o Bluetooth.
+- **Installer multilingua** (2.3.1): inglese, italiano, tedesco, francese,
+  spagnolo e portoghese, con scelta della lingua all'avvio.
 
 ---
 
@@ -18,7 +37,7 @@ tramite `openmouse-hid` (hidapi). L'input nativo usa Win32.
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto mouse-control-center 2.3.1
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.4.0
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -32,12 +51,18 @@ razer-controller-rs/
 ├── openmouse/                  # Bundle JS dei driver OpenMouse
 │   ├── js/                     # entry.ts, shim e adapter HID
 │   └── dist/bundle.js          # Bundle generato (incluso nel binario)
+├── openkey/                    # Libreria OpenKey per le tastiere (MIT)
+│   ├── packages/               # core, hid, devices, protocols, tft
+│   ├── devices/                # Profili dei modelli di tastiera
+│   ├── js/                     # entry.ts e stub
+│   └── dist/bundle.js          # Bundle generato (incluso nel binario)
 ├── vendor/openmouse-hid/       # Trasporto HID di OpenMouse (AGPL-3.0)
 └── src/
     ├── main.rs                 # Avvio dell'app
     ├── app.rs                  # Stato dell'app, worker hardware e finestra
     ├── openmouse.rs            # Runtime QuickJS, comandi HID, foto modelli
-    ├── device.rs               # Connessione e comandi verso il mouse
+    ├── keyboard.rs             # Worker tastiere e comandi OpenKey
+    ├── device.rs               # Connessione e comandi verso mouse e tastiere
     ├── protocol.rs             # Vecchi pacchetti Razer e checksum CRC (non usati)
     ├── hook.rs                 # Hook WH_MOUSE_LL e SendInput
     ├── input.rs                # Iniezione input
@@ -46,18 +71,22 @@ razer-controller-rs/
     ├── events.rs               # Comandi e eventi tra UI e thread del dispositivo
     ├── settings.rs             # Lettura e scrittura di settings.json
     ├── ui/                     # Tema, shell, vetrina del mouse e widget
-    └── views/                  # Pagine e finestre modali
+    └── views/                  # Pagine e finestre modali, scelta dispositivo, tastiera
 ```
 
 ---
 
 ## Compilazione
 
-Richiede Windows 11 e Rust stabile. Il bundle JS e' gia' incluso; per
-rigenerarlo dopo modifiche a `openmouse/` serve Node.js:
+Richiede Windows 11 e Rust stabile. I bundle JS sono gia' inclusi; per
+rigenerarli dopo modifiche a `openmouse/` o `openkey/` serve Node.js:
 
 ```bash
 cd razer-controller-rs/openmouse
+npm install
+npm run build
+
+cd ../openkey
 npm install
 npm run build
 ```
@@ -83,8 +112,10 @@ cargo test
 ## Installazione
 
 Dalla pagina delle release di GitHub scarica **Mouse-Control-Center-Setup.exe**
-e avvialo. L'installer:
+e avvialo (oppure usa il sito: <https://ggcorra.github.io/Sycomopse/>). L'installer:
 
+- chiede la lingua all'avvio (inglese, italiano, tedesco, francese, spagnolo,
+  portoghese);
 - non richiede permessi di amministratore;
 - installa in `%LOCALAPPDATA%\Programs\MouseControlCenter`;
 - crea il collegamento **Mouse Control Center** nel menu Start (e, se vuoi, sul desktop);
@@ -205,6 +236,10 @@ Questo progetto include codice e driver di
 (`openmouse/js`, `openmouse/dist/bundle.js`, `vendor/openmouse-hid` e
 `src/openmouse.rs`, derivato da OpenMouse Desktop), Copyright OpenMouse Project,
 licenza **AGPL-3.0-or-later**.
+
+Include anche [OpenKey](https://github.com/BakulBd/OpenKey) per le tastiere
+(`openkey/`, commit in `openkey/UPSTREAM_COMMIT.txt`), Copyright OpenKey,
+licenza **MIT** (vedi `openkey/LICENSE`).
 
 Di conseguenza il progetto e' distribuito con licenza **AGPL-3.0-or-later**:
 vedi [LICENSE](LICENSE).

@@ -1,0 +1,14 @@
+{
+  "name": "mouse-control-center-openkey-bundle",
+  "private": true,
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Bundle JS dei protocolli tastiere OpenKey eseguito da QuickJS nell'app.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

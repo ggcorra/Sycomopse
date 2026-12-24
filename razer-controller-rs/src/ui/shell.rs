@@ -1,6 +1,6 @@
 //! Layout a tre zone: sidebar 240, contenuto centrale, pannello 360 o drawer.
 
-use crate::app::{App, Page};
+use crate::app::{App, Page, ViewMode};
 use crate::ui::canvas::{self, Annotation};
 use crate::ui::icons::{self, battery_icon, Icon};
 use crate::ui::theme::{self, tokens, Theme};
@@ -18,6 +18,14 @@ use eframe::egui::{
 const PANEL_OPEN_KEY: &str = "panel_open";
 
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
+    if app.view == ViewMode::Picker {
+        crate::views::picker::draw(app, ctx);
+        return;
+    }
+    if app.view == ViewMode::Keyboard {
+        crate::views::keyboard::draw(app, ctx);
+        return;
+    }
     let theme = Theme::load(ctx);
     let screen = ctx.screen_rect();
     let wide = screen.width() >= tokens::DRAWER_BREAKPOINT;
@@ -89,7 +97,20 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
         });
     });
 
-    ui.add_space(tokens::SPACE_6);
+    ui.add_space(tokens::SPACE_3);
+    let mut open_picker = false;
+    ui.horizontal(|ui| {
+        ui.add_space(tokens::SPACE_5);
+        if ui.add(Button::secondary("Dispositivi")).clicked() {
+            open_picker = true;
+        }
+    });
+    if open_picker {
+        app.open_picker();
+        return;
+    }
+
+    ui.add_space(tokens::SPACE_4);
     let battery = app
         .battery
         .map(|(level, _, charging)| battery_icon(level, charging))

@@ -133,9 +133,11 @@ mod core {
 }
 
 const BUNDLE: &str = include_str!("../openmouse/dist/bundle.js");
+const KEYBOARD_BUNDLE: &str = include_str!("../openkey/dist/bundle.js");
 
 enum Msg {
     Call {
+        api: &'static str,
         function: &'static str,
         arg: Option<String>,
         reply: oneshot::Sender<Result<String, String>>,
@@ -170,9 +172,19 @@ impl MouseRuntime {
 
     /// Chiama una funzione di `__api` nel bundle e aspetta la risposta.
     pub fn call(&self, function: &'static str, arg: Option<String>) -> Result<String, String> {
+        self.call_api("__api", function, arg)
+    }
+
+    /// Chiama una funzione di `__okapi` (protocolli tastiere OpenKey).
+    pub fn call_keyboard(&self, function: &'static str, arg: Option<String>) -> Result<String, String> {
+        self.call_api("__okapi", function, arg)
+    }
+
+    fn call_api(&self, api: &'static str, function: &'static str, arg: Option<String>) -> Result<String, String> {
         let (reply, raw) = oneshot::channel();
         self.tx
             .unbounded_send(Msg::Call {
+                api,
                 function,
                 arg,
                 reply,
@@ -204,7 +216,8 @@ async fn run(
 
     ctx.with(|ctx| {
         install_host(&ctx, api, registry, sink)?;
-        ctx.eval::<(), _>(BUNDLE)
+        ctx.eval::<(), _>(BUNDLE)?;
+        ctx.eval::<(), _>(KEYBOARD_BUNDLE)
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -238,12 +251,13 @@ fn handle(ctx: &Ctx<'_>, msg: Msg) {
             }
         }
         Msg::Call {
+            api,
             function,
             arg,
             reply,
         } => {
             let started: rquickjs::Result<Promise> = (|| {
-                let api: Object = ctx.globals().get("__api")?;
+                let api: Object = ctx.globals().get(api)?;
                 let function: Function = api.get(function)?;
                 match arg {
                     Some(arg) => function.call((arg,)),
@@ -754,6 +768,26 @@ fn photo_from_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_bundle_loads_and_lists_protocols() {
+        let runtime = MouseRuntime::start();
+        let protocols = runtime
+            .call_keyboard("protocols", None)
+            .expect("protocols deve rispondere");
+        let parsed: Value = serde_json::from_str(&protocols).expect("protocolli JSON validi");
+        assert!(parsed.as_array().is_some_and(|list| list.len() > 30));
+        let keys = runtime
+            .call_keyboard("keys", None)
+            .expect("catalogo tasti deve rispondere");
+        let keys: Value = serde_json::from_str(&keys).expect("catalogo JSON valido");
+        assert!(keys.as_array().is_some_and(|list| list.len() > 100));
+        let devices = runtime
+            .call_keyboard("listDevices", None)
+            .expect("listDevices deve rispondere");
+        let devices: Value = serde_json::from_str(&devices).expect("lista JSON valida");
+        assert!(devices.as_array().is_some_and(|list| list.is_empty()));
+    }
 
     #[test]
     fn runtime_loads_bundle_and_answers() {

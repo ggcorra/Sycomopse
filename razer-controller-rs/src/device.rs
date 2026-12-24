@@ -110,6 +110,17 @@ impl Default for DeviceInfo {
     }
 }
 
+/// Scheda del selettore dispositivi per un mouse candidato OpenMouse.
+#[derive(Clone, Debug, Default)]
+#[allow(dead_code)]
+pub struct MouseCard {
+    pub key: String,
+    pub name: String,
+    pub brands: Vec<String>,
+    pub vendor_id: u16,
+    pub product_id: u16,
+}
+
 pub struct Device {
     pub vendor_id: u16,
     pub product_id: u16,
@@ -141,7 +152,62 @@ impl Device {
         self.runtime.call(function, arg).map_err(DeviceError::Comm)
     }
 
+    /// Elenco dei mouse collegati candidati (sola lettura, non apre nulla).
+    pub fn list_candidates(&self) -> Result<Vec<MouseCard>, DeviceError> {
+        let listed = self.call("listCandidates", None)?;
+        let candidates: Vec<Value> = serde_json::from_str(&listed)
+            .map_err(|e| DeviceError::Comm(format!("Risposta ricerca non valida: {e}")))?;
+        let mut cards = Vec::new();
+        for candidate in &candidates {
+            let Some(entry) = candidate.get("info") else {
+                continue;
+            };
+            let key = entry
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if key.is_empty() {
+                continue;
+            }
+            let product = entry
+                .get("productString")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let brands: Vec<String> = candidate
+                .get("brands")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            cards.push(MouseCard {
+                key,
+                name: if product.is_empty() {
+                    brands.first().cloned().unwrap_or_else(|| "Mouse".into())
+                } else {
+                    product
+                },
+                brands,
+                vendor_id: entry.get("vendorId").and_then(Value::as_u64).unwrap_or(0) as u16,
+                product_id: entry.get("productId").and_then(Value::as_u64).unwrap_or(0) as u16,
+            });
+        }
+        Ok(cards)
+    }
+
     pub fn connect(&mut self) -> Result<(), DeviceError> {
+        self.connect_key(None)
+    }
+
+    /// Connette il mouse indicato dalla scheda del selettore dispositivi
+    /// (None = primo mouse che risponde).
+    pub fn connect_key(&mut self, selected: Option<&str>) -> Result<(), DeviceError> {
         self.disconnect();
         self.last_scan.clear();
         let listed = self.call("listCandidates", None)?;
@@ -168,6 +234,11 @@ impl Device {
                 .to_string();
             if key.is_empty() {
                 continue;
+            }
+            if let Some(wanted) = selected {
+                if key != wanted {
+                    continue;
+                }
             }
             let vendor_id = entry.get("vendorId").and_then(Value::as_u64).unwrap_or(0) as u16;
             let product_id = entry.get("productId").and_then(Value::as_u64).unwrap_or(0) as u16;

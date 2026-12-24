@@ -823,7 +823,8 @@ pub fn hid_list_interfaces(
     with_hid_api(api_handle, |api| {
         let mut groups: HashMap<(u16, u16), Vec<&hidapi::DeviceInfo>> = HashMap::new();
         for info in api.device_list() {
-            if !vendor_ids.contains(&info.vendor_id()) {
+            // Lista vuota = tutti i dispositivi HID (serve alla scansione tastiere).
+            if !vendor_ids.is_empty() && !vendor_ids.contains(&info.vendor_id()) {
                 continue;
             }
             applog!(

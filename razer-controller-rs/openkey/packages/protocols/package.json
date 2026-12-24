@@ -1,0 +1,16 @@
+{
+  "name": "@openkey/protocols",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openkey/core": "workspace:*",
+    "@openkey/hid": "workspace:*",
+    "@openkey/tft": "workspace:*",
+    "@openkey/devices": "workspace:*"
+  }
+}

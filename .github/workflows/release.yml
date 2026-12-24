@@ -59,13 +59,17 @@ jobs:
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.3.1
+          tag_name: v2.4.0
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.3.1
+          name: Mouse Control Center 2.4.0
           body: |
-            App Windows per il controllo dei mouse supportati da OpenMouse: DPI, frequenza di polling, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
+            App Windows per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.3.1
+            ## Novità della 2.4.0
+            - Scelta del dispositivo all'avvio, in stile Logitech: schede per mouse e tastiere, con stato di connessione e batteria
+            - Supporto tastiere con la libreria OpenKey: macro, assegnazione e riassegnazione tasti, scorciatoie e combinazioni, frequenza di polling, LED e batteria (wireless o Bluetooth)
+
+            ## Versioni precedenti (2.3.1)
             - Icone della barra laterale più grandi e più leggibili
             - Icona dei Tasti magnetici riportata al disegno originale
             - Stesse novità nella versione Linux

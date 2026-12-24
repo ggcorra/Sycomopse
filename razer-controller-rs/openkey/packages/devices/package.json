@@ -1,0 +1,17 @@
+{
+  "name": "@openkey/devices",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalog": "./src/catalog.ts",
+    "./guide": "./src/guide.ts",
+    "./via-index": "./src/via-index.ts",
+    "./layouts/ak820-max.json": "./src/layouts/ak820-max.json"
+  },
+  "dependencies": {
+    "@openkey/core": "workspace:*"
+  }
+}

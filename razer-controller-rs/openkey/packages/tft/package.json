@@ -1,0 +1,14 @@
+{
+  "name": "@openkey/tft",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@openkey/core": "workspace:*",
+    "gifuct-js": "^2.1.2"
+  }
+}
