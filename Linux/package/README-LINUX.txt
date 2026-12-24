@@ -19,7 +19,7 @@ Requisiti
   (tutte le distribuzioni desktop moderne).
 - Librerie grafiche runtime per X11 o Wayland (di solito già presenti).
 - curl per scaricare le foto dei mouse (se manca, l'app funziona lo stesso).
-- Per esempio su Debian/Ubuntu: sudo apt install curl libgl1 libx11-6 libwayland-client0
+- Per esempio su Debian/Ubuntu: sudo apt install curl libgl1 libx11-6 libxkbcommon-x11-0 libwayland-client0
   (su altre distribuzioni: le librerie equivalenti).
 
 Installazione

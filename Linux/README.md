@@ -26,7 +26,7 @@ I tasti extra dei mouse (per esempio il tasto DPI sotto il mouse) restano quelli
 Esempio Debian/Ubuntu:
 
 ```bash
-sudo apt install build-essential curl libgl1 libx11-6 libwayland-client0
+sudo apt install build-essential curl libgl1 libx11-6 libxkbcommon-x11-0 libwayland-client0
 ```
 
 ## Compilare ed eseguire
