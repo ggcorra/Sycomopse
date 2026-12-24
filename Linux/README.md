@@ -42,6 +42,15 @@ Oppure direttamente:
 cargo run --release --locked
 ```
 
+## Creare il pacchetto
+
+```bash
+./scripts/package.sh
+```
+
+Crea `dist/Mouse-Control-Center-Linux.tar.gz`, lo stesso archivio allegato alle
+release di GitHub.
+
 ## Installare per l'utente corrente
 
 ```bash

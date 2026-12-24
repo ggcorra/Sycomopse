@@ -20,6 +20,13 @@ OpenKey, eseguiti in QuickJS, con trasporto HID tramite `openmouse-hid`
 
 Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenco mouse).
 
+## Novità (2.4.1)
+
+- **Pacchetto Linux nelle release**: l'aggiornamento automatico su Linux usa la
+  release di GitHub e non si ripete più a ogni avvio.
+- **Macro su Windows**: se si fermano a metà, i tasti premuti vengono rilasciati.
+- **Impostazioni**: copia di backup, usata se `settings.json` è corrotto.
+
 ## Novità (2.4.0)
 
 - **Scelta del dispositivo**: all'avvio l'app mostra una griglia di schede per
@@ -37,7 +44,7 @@ Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenc
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto mouse-control-center 2.4.0
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.4.1
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -138,8 +145,10 @@ cargo build --release
 ```
 
 L'installer esce in `dist\Mouse-Control-Center-Setup.exe`. Il workflow
-`.github/workflows/release.yml` compila e prova l'app su `windows-latest` e
-allega installer e versione portabile alla release.
+`.github/workflows/release.yml` compila e prova l'app su Windows e Linux e
+allega alla release installer, versione portabile e pacchetto Linux. Il tag viene
+dalla versione, che deve essere uguale in `razer-controller-rs/Cargo.toml`,
+`Linux/Cargo.toml` e `installer/MouseControlCenter.iss`.
 
 In alternativa, per lo sviluppo:
 

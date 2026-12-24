@@ -1,4 +1,4 @@
-name: Release Windows
+name: Release
 
 on:
   push:
@@ -6,13 +6,61 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "razer-controller-rs/**"
+      - "Linux/**"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  versione:
+    runs-on: ubuntu-latest
+    outputs:
+      versione: ${{ steps.leggi.outputs.versione }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Se il pacchetto di un sistema è più vecchio del tag, l'app propone lo
+      # stesso aggiornamento a ogni avvio: le versioni devono coincidere.
+      - name: Controlla che le versioni coincidano
+        id: leggi
+        run: |
+          leggi() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
+          windows="$(leggi razer-controller-rs/Cargo.toml)"
+          linux="$(leggi Linux/Cargo.toml)"
+          installer="$(sed -n 's/^#define MyAppVersion "\([^"]*\)".*/\1/p' razer-controller-rs/installer/MouseControlCenter.iss)"
+          echo "Windows: $windows, Linux: $linux, installer: $installer"
+          if [ -z "$windows" ] || [ "$windows" != "$linux" ] || [ "$windows" != "$installer" ]; then
+            echo "::error::Versioni diverse: allinea i due Cargo.toml e MouseControlCenter.iss"
+            exit 1
+          fi
+          echo "versione=$windows" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: versione
+    # La versione più vecchia disponibile: il binario richiede almeno la glibc
+    # del sistema su cui viene compilato.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Test su Linux
+        run: cargo test --release --locked --manifest-path Linux/Cargo.toml
+
+      - name: Crea il pacchetto
+        run: Linux/scripts/package.sh
+
+      - name: Salva gli artefatti
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: Linux/dist/Mouse-Control-Center-Linux.tar.gz
+          if-no-files-found: error
+
+  windows:
+    needs: versione
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,16 +104,31 @@ jobs:
             razer-controller-rs/dist/Mouse-Control-Center-Setup.exe
             razer-controller-rs/dist/Mouse-Control-Center.exe
 
+  release:
+    needs: [versione, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scarica gli artefatti
+        uses: actions/download-artifact@v4
+        with:
+          path: pacchetti
+          merge-multiple: true
+
       - name: Allega alla release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.4.0
+          tag_name: v${{ needs.versione.outputs.versione }}
           target_commitish: ${{ github.sha }}
-          name: Mouse Control Center 2.4.0
+          name: Mouse Control Center ${{ needs.versione.outputs.versione }}
           body: |
-            App Windows per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
+            App per Windows e Linux per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.4.0
+            ## Novità della 2.4.1
+            - Il pacchetto Linux è allegato alla release e l'aggiornamento automatico su Linux non si ripete più a ogni avvio
+            - Windows: se una macro viene fermata a metà, i tasti ancora premuti vengono rilasciati
+            - Le impostazioni hanno una copia di backup, usata se `settings.json` è corrotto
+
+            ## Versioni precedenti (2.4.0, solo Windows)
             - Scelta del dispositivo all'avvio, in stile Logitech: schede per mouse e tastiere, con stato di connessione e batteria
             - Supporto tastiere con la libreria OpenKey: macro, assegnazione e riassegnazione tasti, scorciatoie e combinazioni, frequenza di polling, LED e batteria (wireless o Bluetooth)
 
@@ -83,9 +146,12 @@ jobs:
             ## Download
             - **Mouse-Control-Center-Setup.exe**: installer per Windows 10/11 a 64 bit. Installa l'app in `%LOCALAPPDATA%\Programs\MouseControlCenter`, crea il collegamento nel menu Start e include il disinstallatore.
             - **Mouse-Control-Center.exe**: versione portabile, un solo file senza installazione.
+            - **Mouse-Control-Center-Linux.tar.gz**: versione Linux x86_64 per X11 e Wayland. Estrai l'archivio ed esegui `./install.sh`. Il supporto tastiere per ora è solo su Windows.
 
             ## Requisiti
-            Windows 10 o 11 a 64 bit. Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.
+            Windows 10 o 11 a 64 bit, oppure Linux x86_64 con glibc 2.35 o successiva (per esempio Ubuntu 22.04). Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.
+          fail_on_unmatched_files: true
           files: |
-            razer-controller-rs/dist/Mouse-Control-Center-Setup.exe
-            razer-controller-rs/dist/Mouse-Control-Center.exe
+            pacchetti/Mouse-Control-Center-Setup.exe
+            pacchetti/Mouse-Control-Center.exe
+            pacchetti/Mouse-Control-Center-Linux.tar.gz

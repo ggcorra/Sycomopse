@@ -1429,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "mouse-control-center"
-version = "2.4.0"
+version = "2.4.1"
 dependencies = [
  "eframe",
  "futures",
