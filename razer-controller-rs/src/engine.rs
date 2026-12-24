@@ -120,6 +120,7 @@ impl MacroPlayer {
         self.thread = Some(std::thread::spawn(move || {
             let infinite = loop_count <= 0;
             let mut cycle: i64 = 0;
+            let mut held: Vec<Held> = Vec::new();
 
             'outer: while !stop.load(Ordering::SeqCst) {
                 cycle += 1;
@@ -143,11 +144,21 @@ impl MacroPlayer {
                     }
 
                     execute_step(step);
+                    track_held(&mut held, step);
                 }
 
                 if !infinite && cycle >= loop_count {
                     break;
                 }
+            }
+
+            // Se la macro si ferma a metà, ciò che è rimasto premuto va rilasciato.
+            // Solo quello: un rilascio a vuoto del tasto destro aprirebbe un menu.
+            for item in held.iter().rev() {
+                match item {
+                    Held::Button(button) => input::send_mouse_click(button, "up"),
+                    Held::Key(key) => input::send_key_stroke(key, "up"),
+                };
             }
 
             playing.store(false, Ordering::SeqCst);
@@ -172,15 +183,40 @@ fn text(step: &Value, key: &str) -> String {
         .to_string()
 }
 
+/// Tasto o pulsante tenuto premuto dalla macro.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Held {
+    Button(String),
+    Key(String),
+}
+
+/// Aggiorna l'elenco di ciò che la macro sta tenendo premuto.
+fn track_held(held: &mut Vec<Held>, step: &Value) {
+    let step_type = text(step, "type");
+    let item = match step_type.as_str() {
+        "mouse_down" | "mouse_up" => Held::Button(step_button(step)),
+        "key_down" | "key_up" => Held::Key(text(step, "key")),
+        _ => return,
+    };
+    held.retain(|other| *other != item);
+    if step_type.ends_with("_down") {
+        held.push(item);
+    }
+}
+
+fn step_button(step: &Value) -> String {
+    if step.get("button").is_some() {
+        text(step, "button")
+    } else {
+        "left".into()
+    }
+}
+
 fn execute_step(step: &Value) {
     let step_type = text(step, "type");
     match step_type.as_str() {
         "mouse_down" | "mouse_up" => {
-            let button = if step.get("button").is_some() {
-                text(step, "button")
-            } else {
-                "left".into()
-            };
+            let button = step_button(step);
             let action = if step_type == "mouse_down" { "down" } else { "up" };
             input::send_mouse_click(&button, action);
         }
@@ -203,5 +239,33 @@ fn execute_step(step: &Value) {
             input::send_key_stroke(&text(step, "key"), "up");
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn track_held_keeps_only_what_is_still_pressed() {
+        let mut held = Vec::new();
+        for step in [
+            json!({"type": "mouse_down", "button": "right"}),
+            json!({"type": "mouse_up", "button": "right"}),
+            json!({"type": "key_down", "key": "ctrl"}),
+            json!({"type": "key_down", "key": "ctrl"}),
+            json!({"type": "mouse_move", "x": 1, "y": 1}),
+            json!({"type": "mouse_down"}),
+        ] {
+            track_held(&mut held, &step);
+        }
+        assert_eq!(
+            held,
+            [Held::Key("ctrl".into()), Held::Button("left".into())]
+        );
+        track_held(&mut held, &json!({"type": "key_up", "key": "ctrl"}));
+        track_held(&mut held, &json!({"type": "mouse_up", "button": "left"}));
+        assert!(held.is_empty());
     }
 }

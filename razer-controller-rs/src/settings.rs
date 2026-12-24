@@ -3,7 +3,8 @@
 
 use serde_json::{json, Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 pub fn defaults() -> Value {
     json!({
@@ -162,26 +163,85 @@ fn remove_minecraft_profile(data: &mut Value) -> bool {
     true
 }
 
+/// Aggiunge un suffisso al nome del file: `settings.json` -> `settings.json.bak`.
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Legge un file di impostazioni: deve contenere un oggetto JSON.
+fn read_json(path: &Path) -> io::Result<Value> {
+    let value: Value = serde_json::from_slice(&fs::read(path)?)?;
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "il file non contiene un oggetto JSON",
+        ))
+    }
+}
+
+/// Scrive su un file temporaneo e poi lo rinomina: se la scrittura si
+/// interrompe, il file precedente resta intatto.
+fn write_atomic(path: &Path, data: &Value) -> io::Result<()> {
+    let text = serde_json::to_string_pretty(data)?;
+    // Se il file è un collegamento simbolico si aggiorna la destinazione.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let temp = with_suffix(&target, ".tmp");
+    let mut file = fs::File::create(&temp)?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
+    let result = written.and_then(|_| fs::rename(&temp, &target));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+/// Conserva il file illeggibile, così l'utente può recuperarlo a mano.
+fn keep_corrupt_copy(path: &Path) {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let copy = with_suffix(path, &format!(".corrotto-{millis}"));
+    match fs::copy(path, &copy) {
+        Ok(_) => eprintln!("[Settings] File originale conservato in {}", copy.display()),
+        Err(e) => eprintln!("[Settings] Copia del file originale non riuscita: {e}"),
+    }
+}
+
 impl Settings {
     pub fn load(path: PathBuf) -> Self {
-        let mut data = match fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<Value>(&text) {
-                Ok(loaded) => {
-                    let mut base = defaults();
-                    deep_update(&mut base, &loaded);
-                    base
+        let mut recovered = false;
+        let loaded = match read_json(&path) {
+            Ok(loaded) => {
+                // Il file è valido: diventa la copia di backup.
+                if let Err(e) = write_atomic(&with_suffix(&path, ".bak"), &loaded) {
+                    eprintln!("[Settings] Backup non riuscito: {e}");
                 }
-                Err(e) => {
-                    eprintln!("[Settings] Errore caricamento configurazione ({e}). Uso i default.");
-                    defaults()
-                }
-            },
-            Err(_) => defaults(),
+                Some(loaded)
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                eprintln!("[Settings] Errore caricamento configurazione ({e}). Provo il backup.");
+                keep_corrupt_copy(&path);
+                recovered = true;
+                read_json(&with_suffix(&path, ".bak")).ok()
+            }
         };
+        let mut data = defaults();
+        if let Some(loaded) = &loaded {
+            deep_update(&mut data, loaded);
+        }
 
         let cleaned = remove_minecraft_profile(&mut data);
         let settings = Settings { path, data };
-        if !settings.path.exists() || cleaned {
+        if !settings.path.exists() || cleaned || recovered {
             settings.save();
         }
         settings
@@ -191,11 +251,7 @@ impl Settings {
         if let Some(dir) = self.path.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let Ok(text) = serde_json::to_string_pretty(&self.data) else {
-            eprintln!("[Settings] Codifica non riuscita: nessuna scrittura.");
-            return;
-        };
-        if let Err(e) = fs::write(&self.path, text) {
+        if let Err(e) = write_atomic(&self.path, &self.data) {
             eprintln!("[Settings] Errore salvataggio configurazione: {e}");
         }
     }
@@ -403,5 +459,82 @@ mod tests {
             .any(|name| name.eq_ignore_ascii_case("minecraft")));
         assert_eq!(reloaded.active_profile_name(), "Gaming");
         let _ = fs::remove_file(&path);
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mcc_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn corrupt_copies(dir: &Path) -> Vec<Vec<u8>> {
+        fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".corrotto-"))
+            .map(|entry| fs::read(entry.path()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn corrupt_settings_are_restored_from_backup() {
+        let dir = temp_dir("settings_backup");
+        let path = dir.join("settings.json");
+        let mut settings = Settings::load(path.clone());
+        assert!(settings.add_profile("Mio", "Gaming"));
+        // Il caricamento riuscito aggiorna la copia di backup.
+        Settings::load(path.clone());
+
+        fs::write(&path, r#"{"profiles": {"Mio""#).unwrap();
+        let restored = Settings::load(path.clone());
+        assert_eq!(restored.active_profile_name(), "Mio");
+        assert_eq!(corrupt_copies(&dir), [br#"{"profiles": {"Mio""#.to_vec()]);
+        // Il file principale torna valido.
+        assert!(read_json(&path).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_settings_without_backup_are_kept_aside() {
+        // JSON troncato, byte non UTF-8 e JSON valido ma non oggetto.
+        for (index, bad) in [&b"{\"profiles\""[..], &[0xff, 0x00], b"null"].iter().enumerate() {
+            let dir = temp_dir(&format!("settings_corrupt_{index}"));
+            let path = dir.join("settings.json");
+            fs::write(&path, bad).unwrap();
+            let settings = Settings::load(path.clone());
+            settings.save();
+            assert_eq!(settings.active_profile_name(), "Gaming");
+            assert_eq!(corrupt_copies(&dir), [bad.to_vec()]);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn failed_save_keeps_the_previous_file() {
+        let dir = temp_dir("settings_atomic");
+        let path = dir.join("settings.json");
+        let mut settings = Settings::load(path.clone());
+        let before = fs::read(&path).unwrap();
+        // Una cartella al posto del file temporaneo fa fallire la scrittura.
+        fs::create_dir(with_suffix(&path, ".tmp")).unwrap();
+        settings.set_notifications(false, 5);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_symlinks() {
+        let dir = temp_dir("settings_symlink");
+        let target = dir.join("dotfiles.json");
+        let path = dir.join("settings.json");
+        fs::write(&target, "{}").unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        let mut settings = Settings::load(path.clone());
+        settings.set_notifications(false, 5);
+        assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
+        assert_eq!(Settings::load(target).notifications(), (false, 5));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

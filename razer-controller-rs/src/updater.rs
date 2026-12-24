@@ -10,8 +10,6 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
 
 const RELEASES_API: &str = "https://api.github.com/repos/ggcorra/Sycomopse/releases/latest";
-const LINUX_FALLBACK_URL: &str =
-    "https://mouse-control-center-download-yad5uh.freebuff.site/download/Mouse-Control-Center-Linux.tar.gz";
 /// Nome dell'eseguibile dell'app (Windows) e del binario (Linux).
 const APP_BINARY: &str = "mouse-control-center";
 
@@ -104,39 +102,36 @@ pub fn parse_release(json: &Value, current: &str) -> Option<UpdateInfo> {
         })
         .unwrap_or_default();
 
-    let picked = pick_asset(&assets);
+    // Senza un file per questo sistema non c'è nulla da installare: proporre
+    // comunque l'aggiornamento lo farebbe ricomparire a ogni avvio.
+    let (asset_name, asset_url) = pick_asset(&assets)?;
     Some(UpdateInfo {
         version,
         html_url,
-        asset_name: picked.0.to_string(),
-        asset_url: picked.1.to_string(),
+        asset_name: asset_name.to_string(),
+        asset_url: asset_url.to_string(),
     })
 }
 
 #[cfg(windows)]
-fn pick_asset<'a>(assets: &[(&'a str, &'a str)]) -> (&'a str, &'a str) {
+fn pick_asset<'a>(assets: &[(&'a str, &'a str)]) -> Option<(&'a str, &'a str)> {
     for wanted in ["Mouse-Control-Center.exe", "Mouse-Control-Center-Setup.exe"] {
         if let Some((name, url)) = assets
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
         {
-            return (name, url);
+            return Some((name, url));
         }
     }
-    ("", "")
+    None
 }
 
 #[cfg(not(windows))]
-fn pick_asset<'a>(assets: &[(&'a str, &'a str)]) -> (&'a str, &'a str) {
-    if let Some((name, url)) = assets.iter().find(|(name, _)| {
+fn pick_asset<'a>(assets: &[(&'a str, &'a str)]) -> Option<(&'a str, &'a str)> {
+    assets.iter().copied().find(|(name, _)| {
         let lower = name.to_lowercase();
         lower.ends_with(".tar.gz") && lower.contains("linux")
-    }) {
-        return (name, url);
-    }
-    // La release GitHub contiene solo gli asset Windows: il pacchetto Linux
-    // viene pubblicato sul sito, alla stessa URL della pagina di download.
-    ("Mouse-Control-Center-Linux.tar.gz", LINUX_FALLBACK_URL)
+    })
 }
 
 fn run_curl(args: &[&str]) -> Result<std::process::Output, String> {
@@ -411,5 +406,19 @@ mod tests {
         assert_eq!(info.version, "9.9.9");
         assert!(!info.asset_url.is_empty());
         assert!(parse_release(&json, "9.9.9").is_none());
+    }
+
+    #[test]
+    fn release_without_file_for_this_system_is_ignored() {
+        let other = if cfg!(windows) {
+            "Mouse-Control-Center-Linux.tar.gz"
+        } else {
+            "Mouse-Control-Center.exe"
+        };
+        let json = serde_json::json!({
+            "tag_name": "v9.9.9",
+            "assets": [{"name": other, "browser_download_url": "https://example.com/file"}]
+        });
+        assert_eq!(parse_release(&json, "2.3.1"), None);
     }
 }
