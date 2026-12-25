@@ -7,9 +7,12 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkg = (name, file) => path.join(here, "packages", name, "src", file);
 
+// `--sim` costruisce dist/bundle-sim.js: stessa API, tastiere simulate.
+const sim = process.argv.includes("--sim");
+
 await build({
-  entryPoints: [path.join(here, "js/entry.ts")],
-  outfile: path.join(here, "dist/bundle.js"),
+  entryPoints: [path.join(here, sim ? "js/entry-sim.ts" : "js/entry.ts")],
+  outfile: path.join(here, sim ? "dist/bundle-sim.js" : "dist/bundle.js"),
   bundle: true,
   format: "iife",
   target: "es2020",
