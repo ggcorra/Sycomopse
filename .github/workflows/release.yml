@@ -120,9 +120,15 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Mouse Control Center ${{ needs.versione.outputs.versione }}
           body: |
-            App per Windows e Linux per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
+            App per Windows e Linux per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey, di cuffie, audio e illuminazione: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
-            ## Novità della 2.4.1
+            ## Novità della 2.5.0
+            Le funzioni nuove per tastiere, cuffie e luci sono **sperimentali**: provate con simulazioni, non ancora su dispositivi reali.
+
+            - Tastiere: rimappatura su tutti i livelli, tasti magnetici, SOCD, DKS e tap/hold, macro, luci per tasto, impostazioni del firmware e backup, secondo il modello
+            - Audio e cuffie: equalizzatore e surround 7.1 virtuale per qualsiasi cuffia; sidetone, riduzione del rumore e altre funzioni per i modelli supportati
+            - Illuminazione: colori ed effetti di tutte le periferiche riconosciute da OpenRGB
+            - Mouse: pagina Avanzate con le impostazioni offerte dal driver del modello
             - Il pacchetto Linux è allegato alla release e l'aggiornamento automatico su Linux non si ripete più a ogni avvio
             - Windows: se una macro viene fermata a metà, i tasti ancora premuti vengono rilasciati
             - Le impostazioni hanno una copia di backup, usata se `settings.json` è corrotto
@@ -148,7 +154,7 @@ jobs:
             - **Mouse-Control-Center-Linux.tar.gz**: versione Linux x86_64 per X11 e Wayland. Estrai l'archivio ed esegui `./install.sh`. Include anche la scelta del dispositivo e le tastiere.
 
             ## Requisiti
-            Windows 10 o 11 a 64 bit, oppure Linux x86_64 con glibc 2.35 o successiva (per esempio Ubuntu 22.04). Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.
+            Windows 10 o 11 a 64 bit, oppure Linux x86_64 con glibc 2.35 o successiva (per esempio Ubuntu 22.04). Equalizzatore e surround richiedono Equalizer APO su Windows o PipeWire 1.0 o successivo su Linux; l'illuminazione di tutte le periferiche richiede OpenRGB con il server attivo. Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.
           fail_on_unmatched_files: true
           files: |
             pacchetti/Mouse-Control-Center-Setup.exe

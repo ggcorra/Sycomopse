@@ -10,7 +10,9 @@ icona e regola udev.
 
 ## Funzioni
 
-- **Scelta del dispositivo** all'avvio e **tastiere supportate da OpenKey** (tasti, macro, LED, polling, batteria).
+- **Scelta del dispositivo** all'avvio e **tastiere supportate da OpenKey** (tasti, magnetici, macro, luci, impostazioni, backup).
+- **Audio e cuffie**: equalizzatore e surround 7.1 virtuale con PipeWire, funzioni delle cuffie supportate.
+- **Illuminazione** di tutte le periferiche tramite OpenRGB.
 - **Connessione ai mouse OpenMouse** tramite HID (hidapi): DPI, polling rate, batteria, foto del modello.
 - **Tasti magnetici** per i mouse che li supportano: punto di attuazione, rapid trigger e durezza click/aptica (Logitech PRO X2/X3 SUPERSTRIKE HITS), modo meccanico/TMR, punto di attuazione e rapid trigger (Finalmouse Starlight X TMR).
 - **Rimappatura dei 5 tasti standard** (sinistro, destro, rotellina, indietro, avanti) con hook evdev e mouse virtuale uinput:
@@ -29,6 +31,7 @@ I tasti extra dei mouse (per esempio il tasto DPI sotto il mouse) restano quelli
 - Rust stabile recente e un compilatore C (`gcc` o `clang`) per compilare il progetto.
 - `curl` per scaricare le foto dei mouse (se manca, l'app funziona lo stesso senza foto).
 - Librerie grafiche runtime per X11 o Wayland (di solito già presenti).
+- Facoltativi: PipeWire 1.0 o successivo (equalizzatore e surround) e OpenRGB con il server attivo (illuminazione).
 
 Esempio Debian/Ubuntu:
 

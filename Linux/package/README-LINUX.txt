@@ -2,7 +2,7 @@ Mouse Control Center per Linux (x86_64)
 =======================================
 
 Versione @VERSION@. App per X11 e Wayland con driver OpenMouse, rimappatura tasti,
-macro, clic automatico, tasti magnetici e tastiere supportate da OpenKey.
+macro, clic automatico, tasti magnetici, tastiere supportate da OpenKey, cuffie, audio e illuminazione.
 
 Contenuto dell'archivio
 -----------------------
@@ -21,6 +21,8 @@ Requisiti
 - curl per scaricare le foto dei mouse (se manca, l'app funziona lo stesso).
 - Per esempio su Debian/Ubuntu: sudo apt install curl libgl1 libx11-6 libxkbcommon-x11-0 libwayland-client0
   (su altre distribuzioni: le librerie equivalenti).
+- Facoltativi: PipeWire 1.0 o successivo per equalizzatore e surround 7.1;
+  OpenRGB con il server attivo per l'illuminazione di tutte le periferiche.
 
 Installazione
 -------------
