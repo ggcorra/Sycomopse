@@ -28,7 +28,14 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     }
     let indietro = match app.view {
         ViewMode::Cuffie => Some(app.cuffie.disegna(ctx)),
-        ViewMode::Luci => Some(app.luci.disegna(ctx)),
+        ViewMode::Luci => {
+            let esterne = app.luci_esterne();
+            let risposta = app.luci.disegna(ctx, &esterne);
+            for (chiave, id, value) in risposta.modifiche {
+                app.applica_luce(&chiave, id, value);
+            }
+            Some(risposta.indietro)
+        }
         _ => None,
     };
     if let Some(indietro) = indietro {
@@ -50,16 +57,25 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             );
             zone(ui, sidebar_rect, |ui| sidebar(app, ui, &theme));
 
-            let panel_width = if wide { tokens::PANEL_W } else { 0.0 };
+            // La pagina Avanzate usa tutta la larghezza, senza pannello.
+            let full = app.page == Page::Avanzate;
+            let panel_width = if wide && !full { tokens::PANEL_W } else { 0.0 };
             let content_rect = Rect::from_min_max(
                 Pos2::new(sidebar_rect.right(), screen.top()),
                 Pos2::new(screen.right() - panel_width, screen.bottom()),
             );
             zone(ui, content_rect, |ui| {
-                topbar(app, ui, &theme, wide);
-                showcase(app, ui, &theme);
+                topbar(app, ui, &theme, wide || full);
+                if full {
+                    crate::views::avanzate::page(app, ui);
+                } else {
+                    showcase(app, ui, &theme);
+                }
             });
 
+            if full {
+                return;
+            }
             if wide {
                 let panel_rect = Rect::from_min_max(
                     Pos2::new(screen.right() - tokens::PANEL_W, screen.top()),
@@ -134,6 +150,9 @@ fn sidebar(app: &mut App, ui: &mut Ui, theme: &Theme) {
     if app.has_magnetic() {
         device_items.push((Page::Magnetic, "Tasti magnetici", Icon::Magnet));
     }
+    if app.has_advanced() {
+        device_items.push((Page::Avanzate, "Avanzate", Icon::Settings));
+    }
     nav_group(ui, "Dispositivo", &device_items, app, theme);
     ui.add_space(tokens::SPACE_6);
     nav_group(
@@ -185,6 +204,9 @@ fn nav_group(
     ui.spacing_mut().item_spacing.y = tokens::NAV_ITEM_GAP;
     for (page, label, icon) in items {
         if nav_item(ui, theme, *icon, label, app.page == *page).clicked() {
+            if *page == Page::Avanzate && app.page != *page {
+                app.read_mouse_settings();
+            }
             app.page = *page;
         }
     }
@@ -533,6 +555,7 @@ fn panel(app: &mut App, ui: &mut Ui, theme: &Theme, drawer: bool) {
                         Page::Magnetic => crate::views::magnetic::panel(app, ui),
                         Page::Macro => crate::views::macro_page::panel(app, ui),
                         Page::Battery => crate::views::battery::panel(app, ui),
+                        Page::Avanzate => {}
                     }
                     ui.add_space(tokens::SPACE_6);
                 });
@@ -637,5 +660,6 @@ fn page_title(page: Page) -> &'static str {
         Page::Magnetic => "Tasti magnetici",
         Page::Macro => "Macro",
         Page::Battery => "Batteria",
+        Page::Avanzate => "Avanzate",
     }
 }

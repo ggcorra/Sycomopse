@@ -8,8 +8,10 @@ use crate::keyboard::{
 use crate::openmouse::MouseRuntime;
 use std::collections::HashMap;
 use crate::ui::canvas::MousePhoto;
+use crate::views::luci::LuceEsterna;
 use crate::events::{AppEvent, AppSender};
 use crate::hook::{start_hook, HookHandle};
+use crate::impostazioni::{Bozze, Impostazione};
 use crate::input::function_key_code;
 use crate::recorder::{start_recorder, RecorderHandle};
 use crate::settings::Settings;
@@ -29,6 +31,7 @@ pub enum Page {
     Magnetic,
     Macro,
     Battery,
+    Avanzate,
 }
 
 /// Schermata principale: selettore dispositivi (stile G HUB), mouse o tastiera.
@@ -409,6 +412,12 @@ pub enum DevCmd {
         hyst_r: i32,
     },
     ReadPolling,
+    SetSetting {
+        key: String,
+        id: String,
+        value: Value,
+    },
+    ReadSettings,
     Battery,
     Shutdown,
 }
@@ -417,7 +426,7 @@ pub enum DevEvent {
     Status {
         connected: bool,
         product: String,
-        info: Option<DeviceInfo>,
+        info: Option<Box<DeviceInfo>>,
     },
     Battery {
         level: u8,
@@ -437,6 +446,11 @@ pub enum DevEvent {
     FinalmouseApplied(FinalmouseTmr),
     MagneticFailed(String),
     Diagnostics(Vec<String>),
+    /// Esito di `SetSetting`/`ReadSettings` con lo stato riletto dal mouse.
+    Settings {
+        info: Option<Box<DeviceInfo>>,
+        error: Option<String>,
+    },
     Candidates(Vec<MouseCard>),
 }
 
@@ -591,6 +605,12 @@ pub struct App {
     pub(crate) finalmouse: Option<FinalmouseTmr>,
     pub(crate) magnetic_status: String,
     pub(crate) magnetic_status_ok: bool,
+    /// Impostazioni generiche dichiarate dal driver del mouse.
+    pub(crate) mouse_settings: Vec<Impostazione>,
+    pub(crate) mouse_bozze: Bozze,
+    /// Richieste di impostazioni non ancora concluse dal worker.
+    pub(crate) mouse_writes: u32,
+    pub(crate) mouse_settings_error: Option<String>,
     /// Ultimi valori confermati dal mouse (None = mai letti).
     pub(crate) device_dpi: Option<i32>,
     pub(crate) device_polling: Option<i32>,
@@ -646,6 +666,7 @@ impl App {
     }
 
     pub(crate) fn build_state(settings: Settings) -> Self {
+        let luci = crate::views::luci::LuciUi::new(settings.path().with_file_name("luci.json"));
         let profiles = settings.profile_names();
         let active_profile = settings.active_profile_name();
         let profile = settings.profile(&active_profile);
@@ -696,7 +717,7 @@ impl App {
             kb_ui: None,
             kb_error: None,
             cuffie: crate::views::cuffie::CuffieUi::new(),
-            luci: crate::views::luci::LuciUi::new(),
+            luci,
 
             dev_tx,
             dev_rx,
@@ -729,6 +750,10 @@ impl App {
             finalmouse: None,
             magnetic_status: "In lettura".into(),
             magnetic_status_ok: true,
+            mouse_settings: Vec::new(),
+            mouse_bozze: Bozze::new(),
+            mouse_writes: 0,
+            mouse_settings_error: None,
             device_dpi: None,
             device_polling: None,
             active_profile,
@@ -869,6 +894,7 @@ impl App {
                         self.finalmouse = None;
                         self.magnetic_status = "Non connesso".into();
                         self.magnetic_status_ok = false;
+                        self.clear_mouse_settings();
                         if self.page == Page::Magnetic {
                             self.page = Page::Dpi;
                         }
@@ -959,6 +985,7 @@ impl App {
                         eprintln!("[Dispositivo] {line}");
                     }
                 }
+                DevEvent::Settings { info, error } => self.apply_settings(info, error),
                 DevEvent::Candidates(cards) => {
                     self.mouse_cards = cards;
                 }
@@ -1094,6 +1121,10 @@ impl App {
         }
         self.analog = info.analog.clone();
         self.finalmouse = info.finalmouse.clone();
+        self.mouse_settings = info.settings.clone();
+        if self.page == Page::Avanzate && !self.has_advanced() {
+            self.page = Page::Dpi;
+        }
         if self.analog.is_some() || self.finalmouse.is_some() {
             self.magnetic_status = "Valori letti dal mouse".into();
             self.magnetic_status_ok = true;
@@ -1103,6 +1134,86 @@ impl App {
             if self.page == Page::Magnetic {
                 self.page = Page::Dpi;
             }
+        }
+    }
+
+    /// Il mouse collegato dichiara impostazioni fuori dalla pagina Illuminazione.
+    pub(crate) fn has_advanced(&self) -> bool {
+        self.mouse_settings
+            .iter()
+            .any(|voce| voce.group != "Illuminazione")
+    }
+
+    fn clear_mouse_settings(&mut self) {
+        self.mouse_settings.clear();
+        self.mouse_bozze.clear();
+        self.mouse_settings_error = None;
+        if self.page == Page::Avanzate {
+            self.page = Page::Dpi;
+        }
+    }
+
+    pub(crate) fn write_mouse_setting(&mut self, id: String, value: Value) {
+        if !self.device_connected {
+            return;
+        }
+        self.mouse_writes += 1;
+        self.mouse_settings_error = None;
+        let key = self.device_key.clone();
+        let _ = self.dev_tx.send(DevCmd::SetSetting { key, id, value });
+    }
+
+    pub(crate) fn read_mouse_settings(&mut self) {
+        if self.device_connected {
+            self.mouse_writes += 1;
+            let _ = self.dev_tx.send(DevCmd::ReadSettings);
+        }
+    }
+
+    pub(crate) fn apply_settings(&mut self, info: Option<Box<DeviceInfo>>, error: Option<String>) {
+        self.mouse_writes = self.mouse_writes.saturating_sub(1);
+        if let Some(info) = info.filter(|info| self.device_connected && info.key == self.device_key) {
+            // Un DPI appena scelto e non ancora inviato non va sovrascritto.
+            let pending = self.pending_dpi;
+            let dpi = self.device_dpi;
+            self.apply_device_info(&info);
+            if let Some((value, _)) = pending {
+                self.dpi = value;
+                self.pending_dpi = pending;
+            } else if info.dpi > 0 && dpi != Some(info.dpi) {
+                self.settings.update_active_profile("dpi", json!(info.dpi));
+            }
+        }
+        if let Some(message) = error {
+            self.toast = Some((format!("Mouse: {message}"), Instant::now()));
+            self.mouse_settings_error = Some(message);
+        }
+    }
+
+    /// Periferiche con luci pilotate dall'app (non da OpenRGB).
+    pub(crate) fn luci_esterne(&self) -> Vec<LuceEsterna> {
+        let mut esterne = Vec::new();
+        let impostazioni: Vec<Impostazione> = self
+            .mouse_settings
+            .iter()
+            .filter(|voce| voce.group == "Illuminazione")
+            .cloned()
+            .collect();
+        if self.device_connected && !impostazioni.is_empty() {
+            esterne.push(LuceEsterna {
+                chiave: "mouse".into(),
+                nome: self.short_name(),
+                impostazioni,
+            });
+        }
+        // Qui andrà aggiunta la tastiera (chiave "tastiera").
+        esterne
+    }
+
+    /// Inoltra una modifica chiesta dalla pagina Illuminazione al suo worker.
+    pub(crate) fn applica_luce(&mut self, chiave: &str, id: String, value: Value) {
+        if chiave == "mouse" {
+            self.write_mouse_setting(id, value);
         }
     }
 
@@ -1197,6 +1308,7 @@ impl App {
         self.page = Page::Dpi;
         self.view = ViewMode::Mouse;
         if key != self.device_key {
+            self.clear_mouse_settings();
             self.device_connecting = true;
             self.polling_status = "Connessione in corso".into();
             self.polling_status_ok = true;
@@ -1744,6 +1856,7 @@ impl eframe::App for App {
             || self.device_connecting
             || self.pending_dpi.is_some()
             || self.kb_scanning
+            || self.mouse_writes > 0
             || self.kb_connecting.is_some()
             || self.kb_ui.as_ref().is_some_and(|ui| ui.writing)
             || matches!(self.modal, Some(Modal::Update(_)));
@@ -1839,7 +1952,11 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
         let _ = tx.send(DevEvent::Status {
             connected,
             product: device.product_name.clone(),
-            info: if connected { device.info.clone() } else { None },
+            info: if connected {
+                device.info.clone().map(Box::new)
+            } else {
+                None
+            },
         });
         let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
     };
@@ -2005,6 +2122,21 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                     }
                 }
             }
+            DevCmd::SetSetting { key, id, value } => {
+                let result = if device.key() == Some(key.as_str()) {
+                    device.set_setting(&id, &value)
+                } else {
+                    Err(crate::device::DeviceError::NotConnected)
+                };
+                // Si rilegge anche dopo un errore: la UI torna ai valori veri.
+                let _ = tx.send(settings_event(
+                    &mut device,
+                    result.map_err(|e| format!("Modifica non riuscita: {e}")),
+                ));
+            }
+            DevCmd::ReadSettings => {
+                let _ = tx.send(settings_event(&mut device, Ok(())));
+            }
             DevCmd::Battery => {
                 if !device.is_connected {
                     let _ = device.connect();
@@ -2032,6 +2164,17 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                 }
             }
         }
+    }
+}
+
+fn settings_event(device: &mut Device, written: Result<(), String>) -> DevEvent {
+    let (info, read_error) = match device.rileggi() {
+        Ok(info) => (Some(Box::new(info)), None),
+        Err(e) => (None, Some(format!("Lettura non riuscita: {e}"))),
+    };
+    DevEvent::Settings {
+        info,
+        error: written.err().or(read_error),
     }
 }
 

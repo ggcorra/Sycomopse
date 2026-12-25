@@ -6,7 +6,9 @@
 use crate::ui::theme::{self, tokens, Theme};
 use crate::ui::widgets::{button::Button, input, select::Select, setting_row, text, toggle};
 use crate::views::common::section;
-use eframe::egui::{Color32, RichText, Ui};
+use eframe::egui::{
+    self, Color32, CornerRadius, FontId, RichText, Stroke, StrokeKind, Ui,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -111,6 +113,63 @@ pub fn pannello(
     modifica
 }
 
+/// Selettore di colore con un bordo: senza, il nero sparisce sullo sfondo.
+pub fn campione_colore(ui: &mut Ui, theme: &Theme, rgb: &mut [u8; 3]) -> bool {
+    let risposta = ui.color_edit_button_srgb(rgb);
+    ui.painter().rect_stroke(
+        risposta.rect,
+        CornerRadius::same(tokens::RADIUS_CONTROL as u8),
+        Stroke::new(tokens::BORDER_W, theme.border_active),
+        StrokeKind::Inside,
+    );
+    risposta.changed()
+}
+
+/// Tendina larga quanto l'etichetta più lunga. Ritorna l'indice scelto.
+fn tendina(ui: &mut Ui, theme: &Theme, voci: &[Opzione], scelta: Option<usize>) -> Option<usize> {
+    let font = FontId::proportional(tokens::font::BODY_SIZE);
+    let testo = voci
+        .iter()
+        .map(|o| {
+            ui.painter()
+                .layout_no_wrap(o.label.clone(), font.clone(), theme.text_primary)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    let larghezza = (testo + tokens::ICON_INLINE + tokens::SPACE_8 * 2.0).clamp(160.0, 320.0);
+    let mut nuova = None;
+    // Con tante voci serve un menu che scorre.
+    if voci.len() > 12 {
+        egui::ComboBox::from_id_salt("scelta")
+            .width(larghezza)
+            .height(320.0)
+            .selected_text(scelta.map_or("—", |i| voci[i].label.as_str()))
+            .show_ui(ui, |ui| {
+                for (i, voce) in voci.iter().enumerate() {
+                    if ui.selectable_label(scelta == Some(i), &voce.label).clicked()
+                        && scelta != Some(i)
+                    {
+                        nuova = Some(i);
+                    }
+                }
+            });
+    } else {
+        let opzioni: Vec<(usize, &str)> = voci
+            .iter()
+            .enumerate()
+            .map(|(i, o)| (i, o.label.as_str()))
+            .collect();
+        let risposta = Select::new("scelta", &opzioni, scelta)
+            .width(larghezza)
+            .show(ui, theme);
+        if risposta.changed {
+            nuova = risposta.selected;
+        }
+    }
+    nuova
+}
+
 fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> Option<Value> {
     let mut nuovo = None;
     setting_row::setting_row(ui, &voce.label, |ui| match voce.kind.as_str() {
@@ -121,19 +180,9 @@ fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> O
             }
         }
         "select" => {
-            let opzioni: Vec<(usize, &str)> = voce
-                .options
-                .iter()
-                .enumerate()
-                .map(|(i, o)| (i, o.label.as_str()))
-                .collect();
             let scelta = voce.options.iter().position(|o| o.value == voce.value);
-            let risposta = Select::new("scelta", &opzioni, scelta).show(ui, theme);
-            if risposta.changed {
-                nuovo = risposta
-                    .selected
-                    .and_then(|i| voce.options.get(i))
-                    .map(|o| o.value.clone());
+            if let Some(i) = tendina(ui, theme, &voce.options, scelta) {
+                nuovo = voce.options.get(i).map(|o| o.value.clone());
             }
         }
         "range" => {
@@ -175,7 +224,7 @@ fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> O
             if let Some(bozza) = ui.data(|d| d.get_temp::<[u8; 3]>(id)) {
                 rgb = bozza;
             }
-            if ui.color_edit_button_srgb(&mut rgb).changed() {
+            if campione_colore(ui, theme, &mut rgb) {
                 ui.data_mut(|d| d.insert_temp(id, rgb));
             }
             if (voce.value.is_null() || rgb != colore(&voce.value))
