@@ -21,6 +21,8 @@ rquickjs = { version = "0.14", features = ["futures"] }
 rquickjs-sys = { version = "0.14", features = ["disable-assertions"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
 openmouse-hid = { path = "vendor/openmouse-hid" }
+audio = { path = "crates/audio" }
+cuffie = { path = "crates/cuffie" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
