@@ -43,6 +43,17 @@ pub struct MouseRuntime {
 impl MouseRuntime {
     /// Avvia il thread del runtime. Il bundle viene caricato una sola volta.
     pub fn start() -> Self {
+        Self::spawn(None)
+    }
+
+    /// Come `start`, con uno script in più caricato dopo i bundle (nei test:
+    /// le tastiere simulate di OpenKey).
+    #[cfg(test)]
+    pub fn start_with_script(script: String) -> Self {
+        Self::spawn(Some(script))
+    }
+
+    fn spawn(script: Option<String>) -> Self {
         core::set_idle_backoff(true);
         let (tx, rx) = mpsc::unbounded();
         let sink_tx = tx.clone();
@@ -50,7 +61,7 @@ impl MouseRuntime {
             .name("openmouse-js".into())
             .spawn(move || {
                 futures::executor::block_on(async move {
-                    if let Err(error) = run(rx, sink_tx).await {
+                    if let Err(error) = run(rx, sink_tx, script).await {
                         eprintln!("[openmouse] runtime fermato: {error}");
                     }
                 })
@@ -87,6 +98,7 @@ impl MouseRuntime {
 async fn run(
     mut rx: mpsc::UnboundedReceiver<Msg>,
     sink_tx: mpsc::UnboundedSender<Msg>,
+    script: Option<String>,
 ) -> Result<(), String> {
     let rt = AsyncRuntime::new().map_err(|e| e.to_string())?;
     let ctx = AsyncContext::full(&rt).await.map_err(|e| e.to_string())?;
@@ -100,7 +112,11 @@ async fn run(
     ctx.with(|ctx| {
         install_host(&ctx, api, registry, sink)?;
         ctx.eval::<(), _>(BUNDLE)?;
-        ctx.eval::<(), _>(KEYBOARD_BUNDLE)
+        ctx.eval::<(), _>(KEYBOARD_BUNDLE)?;
+        match script {
+            Some(script) => ctx.eval::<(), _>(script),
+            None => Ok(()),
+        }
     })
     .await
     .map_err(|e| e.to_string())?;
