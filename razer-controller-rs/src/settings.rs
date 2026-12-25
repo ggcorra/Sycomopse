@@ -205,7 +205,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 /// Legge un file di impostazioni: deve contenere un oggetto JSON.
-fn read_json(path: &Path) -> io::Result<Value> {
+pub(crate) fn read_json(path: &Path) -> io::Result<Value> {
     let value: Value = serde_json::from_slice(&fs::read(path)?)?;
     if value.is_object() {
         Ok(value)
@@ -219,7 +219,7 @@ fn read_json(path: &Path) -> io::Result<Value> {
 
 /// Scrive su un file temporaneo e poi lo rinomina: se la scrittura si
 /// interrompe, il file precedente resta intatto.
-fn write_atomic(path: &Path, data: &Value) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, data: &Value) -> io::Result<()> {
     let text = serde_json::to_string_pretty(data)?;
     // Se il file è un collegamento simbolico si aggiorna la destinazione.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
@@ -279,6 +279,10 @@ impl Settings {
             settings.save();
         }
         settings
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn save(&self) {

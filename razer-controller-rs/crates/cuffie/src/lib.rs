@@ -7,6 +7,9 @@ pub mod dispositivi;
 pub mod hid;
 pub mod modello;
 
+/// Stessa versione di `hidapi` richiesta da [`elenca`].
+pub use hidapi;
+
 use dispositivi::{Driver, Interfaccia};
 use hid::HidReale;
 use modello::*;
