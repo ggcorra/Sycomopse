@@ -27,6 +27,8 @@ pub enum Icon {
     Mouse,
     Magnet,
     Keyboard,
+    Headphones,
+    Lightbulb,
 }
 
 /// Icona per il livello di batteria (0-100) e lo stato di ricarica.
@@ -75,6 +77,18 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             ] {
                 pen.line(from, to);
             }
+        }
+        Icon::Headphones => {
+            pen.arc(12.0, 12.6, 8.4, 180.0, 360.0);
+            pen.rrect(3.6, 12.6, 4.2, 7.0, 1.6);
+            pen.rrect(16.2, 12.6, 4.2, 7.0, 1.6);
+        }
+        Icon::Lightbulb => {
+            pen.arc(12.0, 9.6, 6.4, 130.0, 410.0);
+            pen.line((7.9, 14.5), (9.4, 17.2));
+            pen.line((16.1, 14.5), (14.6, 17.2));
+            pen.line((9.4, 17.2), (14.6, 17.2));
+            pen.line((9.9, 20.2), (14.1, 20.2));
         }
         Icon::Crosshair => {
             pen.circle(12.0, 12.0, 7.75);

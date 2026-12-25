@@ -11,6 +11,8 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+APP_DIR="$(cd "$PROJECT_DIR/../razer-controller-rs" && pwd)"
+TARGET_DIR="${CARGO_TARGET_DIR:-$APP_DIR/target}"
 USER_NAME="${SUDO_USER:-${USER:-$(id -un)}}"
 BIN_DIR="$HOME/.local/bin"
 BIN_PATH="$BIN_DIR/mouse-control-center"
@@ -19,10 +21,10 @@ ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 UDEV_DEST="/etc/udev/rules.d/99-mouse-control-center.rules"
 
 echo "==> Compilo la versione release..."
-(cd "$PROJECT_DIR" && cargo build --release --locked)
+(cd "$APP_DIR" && cargo build --release --locked)
 
 echo "==> Installo binario, icona e voce di menu..."
-install -Dm755 "$PROJECT_DIR/target/release/mouse-control-center" "$BIN_PATH"
+install -Dm755 "$TARGET_DIR/release/mouse-control-center" "$BIN_PATH"
 install -Dm644 "$PROJECT_DIR/assets/icon.png" "$ICON_DIR/mouse-control-center.png"
 mkdir -p "$DESKTOP_DIR"
 sed "s|@BIN@|$BIN_PATH|g" "$PROJECT_DIR/desktop/mouse-control-center.desktop" \

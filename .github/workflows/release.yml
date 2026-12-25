@@ -27,11 +27,10 @@ jobs:
         run: |
           leggi() { sed -n 's/^version = "\(.*\)"$/\1/p' "$1" | head -n 1; }
           windows="$(leggi razer-controller-rs/Cargo.toml)"
-          linux="$(leggi Linux/Cargo.toml)"
           installer="$(sed -n 's/^#define MyAppVersion "\([^"]*\)".*/\1/p' razer-controller-rs/installer/MouseControlCenter.iss)"
-          echo "Windows: $windows, Linux: $linux, installer: $installer"
-          if [ -z "$windows" ] || [ "$windows" != "$linux" ] || [ "$windows" != "$installer" ]; then
-            echo "::error::Versioni diverse: allinea i due Cargo.toml e MouseControlCenter.iss"
+          echo "App: $windows, installer: $installer"
+          if [ -z "$windows" ] || [ "$windows" != "$installer" ]; then
+            echo "::error::Versioni diverse: allinea razer-controller-rs/Cargo.toml e MouseControlCenter.iss"
             exit 1
           fi
           echo "versione=$windows" >> "$GITHUB_OUTPUT"
@@ -47,7 +46,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Test su Linux
-        run: cargo test --release --locked --manifest-path Linux/Cargo.toml
+        run: cargo test --release --locked --manifest-path razer-controller-rs/Cargo.toml
 
       - name: Crea il pacchetto
         run: Linux/scripts/package.sh
@@ -146,7 +145,7 @@ jobs:
             ## Download
             - **Mouse-Control-Center-Setup.exe**: installer per Windows 10/11 a 64 bit. Installa l'app in `%LOCALAPPDATA%\Programs\MouseControlCenter`, crea il collegamento nel menu Start e include il disinstallatore.
             - **Mouse-Control-Center.exe**: versione portabile, un solo file senza installazione.
-            - **Mouse-Control-Center-Linux.tar.gz**: versione Linux x86_64 per X11 e Wayland. Estrai l'archivio ed esegui `./install.sh`. Il supporto tastiere per ora è solo su Windows.
+            - **Mouse-Control-Center-Linux.tar.gz**: versione Linux x86_64 per X11 e Wayland. Estrai l'archivio ed esegui `./install.sh`. Include anche la scelta del dispositivo e le tastiere.
 
             ## Requisiti
             Windows 10 o 11 a 64 bit, oppure Linux x86_64 con glibc 2.35 o successiva (per esempio Ubuntu 22.04). Per collegare il mouse serve il ricevitore USB o Bluetooth. Al primo uso di un modello la foto viene scaricata da internet. Licenza AGPL-3.0-or-later.

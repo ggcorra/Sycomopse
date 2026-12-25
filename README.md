@@ -12,11 +12,12 @@ in elenco.
 Scritta in Rust con GUI `egui`/`eframe`; i driver dei mouse vengono dal bundle
 JavaScript di `@openmouse/protocol` e quelli delle tastiere dal bundle di
 OpenKey, eseguiti in QuickJS, con trasporto HID tramite `openmouse-hid`
-(hidapi). L'input nativo usa Win32.
+(hidapi). L'input nativo usa Win32 su Windows ed evdev/uinput su Linux.
 
-> **Versione Linux:** la cartella [`Linux/`](Linux/README.md) contiene la versione
-> per Linux (X11 e Wayland) con HID OpenMouse, rimappatura tasti evdev/uinput,
-> macro e script di installazione.
+> **Versione Linux:** i sorgenti sono gli stessi (`razer-controller-rs/`), con
+> le parti specifiche di sistema nei moduli `windows.rs`/`linux.rs`. La cartella
+> [`Linux/`](Linux/README.md) contiene solo il pacchetto: script di
+> installazione, voce di menu, icona e regola udev.
 
 Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenco mouse).
 
@@ -71,10 +72,11 @@ razer-controller-rs/
     ├── keyboard.rs             # Worker tastiere e comandi OpenKey
     ├── device.rs               # Connessione e comandi verso mouse e tastiere
     ├── protocol.rs             # Vecchi pacchetti Razer e checksum CRC (non usati)
-    ├── hook.rs                 # Hook WH_MOUSE_LL e SendInput
-    ├── input.rs                # Iniezione input
+    ├── hook/                   # Rimappatura: WH_MOUSE_LL (Windows), evdev (Linux)
+    ├── input/                  # Iniezione input: SendInput o uinput
+    ├── tray/                   # Icona nell'area di notifica
     ├── engine.rs               # Autoclicker e riproduzione macro
-    ├── recorder.rs             # Registrazione di macro
+    ├── recorder/               # Registrazione di macro
     ├── events.rs               # Comandi e eventi tra UI e thread del dispositivo
     ├── settings.rs             # Lettura e scrittura di settings.json
     ├── ui/                     # Tema, shell, vetrina del mouse e widget
@@ -85,7 +87,8 @@ razer-controller-rs/
 
 ## Compilazione
 
-Richiede Windows 11 e Rust stabile. I bundle JS sono gia' inclusi; per
+Richiede Rust stabile su Windows 11 o Linux (per Linux vedi
+[`Linux/README.md`](Linux/README.md)). I bundle JS sono gia' inclusi; per
 rigenerarli dopo modifiche a `openmouse/` o `openkey/` serve Node.js:
 
 ```bash
@@ -147,8 +150,8 @@ cargo build --release
 L'installer esce in `dist\Mouse-Control-Center-Setup.exe`. Il workflow
 `.github/workflows/release.yml` compila e prova l'app su Windows e Linux e
 allega alla release installer, versione portabile e pacchetto Linux. Il tag viene
-dalla versione, che deve essere uguale in `razer-controller-rs/Cargo.toml`,
-`Linux/Cargo.toml` e `installer/MouseControlCenter.iss`.
+dalla versione, che deve essere uguale in `razer-controller-rs/Cargo.toml` e
+`installer/MouseControlCenter.iss`.
 
 In alternativa, per lo sviluppo:
 
@@ -185,8 +188,7 @@ La foto del modello viene risolta con la mappa di OpenMouse
 uso e salvata nella cache locale (`%LOCALAPPDATA%\MouseControlCenter\device-art`).
 Se la foto o la rete non sono disponibili, resta la sagoma generica.
 
-Su Windows il trasporto HID e' `openmouse-hid`; su Linux/macOS l'app parte in
-sola lettura dell'interfaccia senza comunicazione HID.
+Il trasporto HID e' `openmouse-hid` sia su Windows sia su Linux.
 
 Scrittura hardware disponibile: **DPI**, **frequenza di polling** e **tasti
 magnetici** (punto di attuazione, rapid trigger e durezza click per i mouse

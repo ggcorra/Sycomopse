@@ -69,6 +69,12 @@ pub fn defaults() -> Value {
 fn deep_update(base: &mut Value, update: &Value) {
     if let (Some(base_map), Some(update_map)) = (base.as_object_mut(), update.as_object()) {
         for (key, value) in update_map {
+            // Profili e macro sono dati dell'utente: se li elimina non devono
+            // ricomparire dai default al riavvio.
+            if matches!(key.as_str(), "profiles" | "macros") {
+                base_map.insert(key.clone(), value.clone());
+                continue;
+            }
             match base_map.get_mut(key) {
                 Some(slot) if slot.is_object() && value.is_object() => deep_update(slot, value),
                 _ => {
@@ -81,6 +87,7 @@ fn deep_update(base: &mut Value, update: &Value) {
 
 /// Percorso del file di configurazione: accanto all'eseguibile se presente,
 /// altrimenti nella cartella utente (%APPDATA% su Windows).
+#[cfg(windows)]
 pub fn default_config_path() -> PathBuf {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -104,6 +111,33 @@ pub fn default_config_path() -> PathBuf {
             .join("settings.json");
     }
     PathBuf::from("settings.json")
+}
+
+/// Cartella di configurazione: `$XDG_CONFIG_HOME/mouse-control-center` oppure
+/// `~/.config/mouse-control-center`.
+#[cfg(target_os = "linux")]
+fn config_dir() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("XDG_CONFIG_HOME") {
+        if !dir.is_empty() {
+            return Some(PathBuf::from(dir).join("mouse-control-center"));
+        }
+    }
+    std::env::var("HOME")
+        .ok()
+        .filter(|home| !home.is_empty())
+        .map(|home| {
+            PathBuf::from(home)
+                .join(".config")
+                .join("mouse-control-center")
+        })
+}
+
+/// Percorso del file di configurazione su Linux.
+#[cfg(target_os = "linux")]
+pub fn default_config_path() -> PathBuf {
+    config_dir()
+        .map(|dir| dir.join("settings.json"))
+        .unwrap_or_else(|| PathBuf::from("settings.json"))
 }
 
 #[derive(Clone, Debug)]
@@ -431,6 +465,24 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleted_profiles_and_macros_do_not_come_back() {
+        let path = std::env::temp_dir().join(format!(
+            "mcc_settings_test_{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&path);
+        let mut settings = Settings::load(path.clone());
+        assert!(settings.delete_profile("Lavoro"));
+        assert!(settings.delete_macro("Esempio clic rapido"));
+
+        let reloaded = Settings::load(path.clone());
+        assert!(!reloaded.profile_names().iter().any(|name| name == "Lavoro"));
+        assert!(!reloaded.macros().contains_key("Esempio clic rapido"));
+        assert!(reloaded.profile_names().iter().any(|name| name == "Gaming"));
+        let _ = fs::remove_file(&path);
+    }
 
     #[test]
     fn removes_minecraft_profile_on_load() {

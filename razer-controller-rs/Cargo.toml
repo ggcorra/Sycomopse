@@ -2,7 +2,7 @@
 name = "mouse-control-center"
 version = "2.4.1"
 edition = "2021"
-description = "Mouse Control Center: OpenMouse drivers for mice (Rust)"
+description = "Mouse Control Center: driver OpenMouse, rimappatura tasti e macro"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
@@ -20,9 +20,17 @@ rquickjs = { version = "0.14", features = ["futures"] }
 # NDEBUG in QuickJS: molto più veloce in debug/test.
 rquickjs-sys = { version = "0.14", features = ["disable-assertions"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+openmouse-hid = { path = "vendor/openmouse-hid" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13"
+libc = "0.2"
+x11-dl = "2.21"
+# Icona di notifica via StatusNotifierItem (DBus), senza GTK.
+ksni = { version = "0.3.9", default-features = false, features = ["async-io", "blocking"] }
+winit = { version = "0.30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-openmouse-hid = { path = "vendor/openmouse-hid" }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

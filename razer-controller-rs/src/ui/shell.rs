@@ -26,6 +26,17 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         crate::views::keyboard::draw(app, ctx);
         return;
     }
+    let indietro = match app.view {
+        ViewMode::Cuffie => Some(app.cuffie.disegna(ctx)),
+        ViewMode::Luci => Some(app.luci.disegna(ctx)),
+        _ => None,
+    };
+    if let Some(indietro) = indietro {
+        if indietro {
+            app.open_picker();
+        }
+        return;
+    }
     let theme = Theme::load(ctx);
     let screen = ctx.screen_rect();
     let wide = screen.width() >= tokens::DRAWER_BREAKPOINT;

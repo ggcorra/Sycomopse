@@ -53,33 +53,41 @@ impl AutoClicker {
         }
         let running = self.running.clone();
         let config = self.config.clone();
-        self.thread = Some(std::thread::spawn(move || {
-            while running.load(Ordering::SeqCst) {
-                let cfg = config
-                    .read()
-                    .map(|c| c.clone())
-                    .unwrap_or(AutoConfig {
+        let spawned = std::thread::Builder::new()
+            .name("autoclicker".into())
+            .spawn(move || {
+                while running.load(Ordering::SeqCst) {
+                    let cfg = config.read().map(|c| c.clone()).unwrap_or(AutoConfig {
                         interval_ms: 50,
                         randomize: false,
                         jitter_ms: 0,
                         button: "left".into(),
                     });
 
-                input::send_mouse_click(&cfg.button, "click");
+                    input::send_mouse_click(&cfg.button, "click");
 
-                let mut delay = cfg.interval_ms.max(5);
-                if cfg.randomize && cfg.jitter_ms > 0 {
-                    delay = (delay + jitter_ms(cfg.jitter_ms)).max(2);
-                }
+                    let mut delay = cfg.interval_ms.max(5);
+                    if cfg.randomize && cfg.jitter_ms > 0 {
+                        delay = (delay + jitter_ms(cfg.jitter_ms)).max(2);
+                    }
 
-                // Attesa a fette da 10 ms: lo stop non deve bloccare la GUI.
-                let deadline = Instant::now() + Duration::from_millis(delay as u64);
-                while running.load(Ordering::SeqCst) && Instant::now() < deadline {
-                    sleep(Duration::from_millis(10));
+                    // Attesa a fette da 10 ms: lo stop non deve bloccare la GUI.
+                    let deadline = Instant::now() + Duration::from_millis(delay as u64);
+                    while running.load(Ordering::SeqCst) && Instant::now() < deadline {
+                        sleep(Duration::from_millis(10));
+                    }
                 }
+            });
+        match spawned {
+            Ok(handle) => {
+                self.thread = Some(handle);
+                true
             }
-        }));
-        true
+            Err(_) => {
+                self.running.store(false, Ordering::SeqCst);
+                false
+            }
+        }
     }
 
     pub fn stop(&mut self) {
@@ -112,59 +120,73 @@ impl MacroPlayer {
             return false;
         }
         self.stop.store(false, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
 
         let stop = self.stop.clone();
         let playing = self.playing.clone();
         let tx = self.tx.clone();
 
-        self.thread = Some(std::thread::spawn(move || {
-            let infinite = loop_count <= 0;
-            let mut cycle: i64 = 0;
-            let mut held: Vec<Held> = Vec::new();
+        let spawned = std::thread::Builder::new()
+            .name("macro-player".into())
+            .spawn(move || {
+                let infinite = loop_count <= 0;
+                let mut cycle: i64 = 0;
+                let mut held: Vec<Held> = Vec::new();
 
-            'outer: while !stop.load(Ordering::SeqCst) {
-                cycle += 1;
-                for step in &steps {
-                    if stop.load(Ordering::SeqCst) {
-                        break 'outer;
-                    }
-
-                    let delay = step
-                        .get("delay")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.01)
-                        .clamp(0.0, 60.0);
-
-                    let target = Instant::now() + Duration::from_secs_f64(delay);
-                    while Instant::now() < target {
+                'outer: while !stop.load(Ordering::SeqCst) {
+                    cycle += 1;
+                    for step in &steps {
                         if stop.load(Ordering::SeqCst) {
                             break 'outer;
                         }
-                        sleep(Duration::from_millis(1));
+
+                        let delay = step
+                            .get("delay")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.01)
+                            .clamp(0.0, 60.0);
+
+                        let target = Instant::now() + Duration::from_secs_f64(delay);
+                        while Instant::now() < target {
+                            if stop.load(Ordering::SeqCst) {
+                                break 'outer;
+                            }
+                            sleep(Duration::from_millis(1));
+                        }
+
+                        execute_step(step);
+                        track_held(&mut held, step);
                     }
 
-                    execute_step(step);
-                    track_held(&mut held, step);
+                    if !infinite && cycle >= loop_count {
+                        break;
+                    }
                 }
 
-                if !infinite && cycle >= loop_count {
-                    break;
+                // Se la macro si ferma a metà, ciò che è rimasto premuto va rilasciato.
+                // Solo quello: un rilascio a vuoto del tasto destro aprirebbe un menu.
+                for item in held.iter().rev() {
+                    match item {
+                        Held::Button(button) => input::send_mouse_click(button, "up"),
+                        Held::Key(key) => input::send_key_stroke(key, "up"),
+                    };
                 }
-            }
 
-            // Se la macro si ferma a metà, ciò che è rimasto premuto va rilasciato.
-            // Solo quello: un rilascio a vuoto del tasto destro aprirebbe un menu.
-            for item in held.iter().rev() {
-                match item {
-                    Held::Button(button) => input::send_mouse_click(button, "up"),
-                    Held::Key(key) => input::send_key_stroke(key, "up"),
-                };
+                playing.store(false, Ordering::SeqCst);
+                let _ = tx.send(AppEvent::MacroFinished);
+            });
+        match spawned {
+            Ok(handle) => {
+                self.thread = Some(handle);
+                true
             }
-
-            playing.store(false, Ordering::SeqCst);
-            let _ = tx.send(AppEvent::MacroFinished);
-        }));
-        true
+            Err(_) => {
+                self.playing.store(false, Ordering::SeqCst);
+                false
+            }
+        }
     }
 
     pub fn stop(&mut self) {
@@ -229,7 +251,15 @@ fn execute_step(step: &Value) {
                 step.get("x").and_then(Value::as_i64),
                 step.get("y").and_then(Value::as_i64),
             ) {
-                input::move_cursor(x as i32, y as i32);
+                let relative = step
+                    .get("relative")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if relative {
+                    input::move_cursor_relative(x as i32, y as i32);
+                } else {
+                    input::move_cursor(x as i32, y as i32);
+                }
             }
         }
         "key_down" => {
@@ -267,5 +297,22 @@ mod tests {
         track_held(&mut held, &json!({"type": "key_up", "key": "ctrl"}));
         track_held(&mut held, &json!({"type": "mouse_up", "button": "left"}));
         assert!(held.is_empty());
+    }
+
+    #[test]
+    fn interrupted_macro_releases_only_held_inputs() {
+        let mut held = Vec::new();
+        for step in [
+            json!({"type": "mouse_down", "button": "left"}),
+            json!({"type": "mouse_up", "button": "left"}),
+            json!({"type": "key_down", "key": "ctrl"}),
+            json!({"type": "mouse_down", "button": "right"}),
+        ] {
+            track_held(&mut held, &step);
+        }
+        assert_eq!(
+            held,
+            [Held::Key("ctrl".into()), Held::Button("right".into())]
+        );
     }
 }

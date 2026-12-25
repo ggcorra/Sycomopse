@@ -18,16 +18,22 @@ pub struct Cuffia {
     pub nome_usb: String,
 }
 
-fn corrisponde(info: &hidapi::DeviceInfo, voluta: Interfaccia) -> bool {
-    // hidraw su Linux può non riportare usage page e usage: in quel caso basta
-    // il numero di interfaccia.
-    let usage_noti = info.usage_page() != 0;
-    let pagina = !usage_noti || voluta.usage_page.is_none_or(|p| p == info.usage_page());
-    let usage = !usage_noti || voluta.usage.is_none_or(|u| u == info.usage());
-    let numero = voluta.numero.is_none_or(|n| n == info.interface_number());
-    // Su Windows usage page e usage identificano la collection da aprire.
-    let usa_usage = cfg!(windows) && voluta.usage_page.is_some();
-    pagina && usage && (numero || usa_usage)
+/// Sceglie l'interfaccia come HeadsetControl: prima per usage page e usage, più
+/// precisi, poi per numero di interfaccia (0 = la prima). Riceve
+/// `(usage_page, usage, numero)` di ogni interfaccia della cuffia.
+fn scegli(interfacce: &[(u16, u16, i32)], voluta: Interfaccia) -> Option<usize> {
+    if let (Some(pagina), Some(usage)) = (voluta.usage_page, voluta.usage) {
+        let trovata = interfacce
+            .iter()
+            .position(|&(p, u, _)| p == pagina && u == usage);
+        if trovata.is_some() {
+            return trovata;
+        }
+    }
+    let numero = voluta.numero.filter(|n| *n != 0);
+    interfacce
+        .iter()
+        .position(|&(_, _, n)| numero.is_none_or(|voluto| voluto == n))
 }
 
 /// Elenca le cuffie supportate collegate al computer.
@@ -52,13 +58,18 @@ pub fn elenca(api: &hidapi::HidApi) -> Vec<Cuffia> {
 impl Cuffia {
     fn apri(&self, api: &hidapi::HidApi, capacita: Capacita) -> Esito<HidReale> {
         let voluta = self.driver.interfaccia(capacita);
-        let info = api
+        let interfacce: Vec<_> = api
             .device_list()
-            .find(|info| {
-                info.vendor_id() == self.driver.vendor_id()
-                    && info.product_id() == self.product_id
-                    && corrisponde(info, voluta)
+            .filter(|info| {
+                info.vendor_id() == self.driver.vendor_id() && info.product_id() == self.product_id
             })
+            .collect();
+        let chiavi: Vec<_> = interfacce
+            .iter()
+            .map(|info| (info.usage_page(), info.usage(), info.interface_number()))
+            .collect();
+        let info = scegli(&chiavi, voluta)
+            .map(|indice| interfacce[indice])
             .ok_or_else(|| Errore::Hid("interfaccia della cuffia non trovata".into()))?;
         info.open_device(api)
             .map(HidReale)
@@ -79,6 +90,21 @@ impl Cuffia {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn usage_prevale_sul_numero_di_interfaccia() {
+        let voluta = Interfaccia {
+            usage_page: Some(0xff43),
+            usage: Some(0x202),
+            numero: Some(3),
+        };
+        let interfacce = [(0x0c, 1, 3), (0xff43, 0x202, 5)];
+        assert_eq!(scegli(&interfacce, voluta), Some(1));
+        // Senza usage si ripiega sul numero; 0 significa la prima.
+        assert_eq!(scegli(&[(0, 0, 0), (0, 0, 3)], voluta), Some(1));
+        assert_eq!(scegli(&[(0, 0, 0)], voluta), None);
+        assert_eq!(scegli(&[(0, 0, 4)], Interfaccia { numero: Some(0), ..voluta }), Some(0));
+    }
 
     /// Due driver non possono contendersi lo stesso dispositivo.
     #[test]

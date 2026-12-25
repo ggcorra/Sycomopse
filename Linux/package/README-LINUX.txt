@@ -2,7 +2,7 @@ Mouse Control Center per Linux (x86_64)
 =======================================
 
 Versione @VERSION@. App per X11 e Wayland con driver OpenMouse, rimappatura tasti,
-macro, clic automatico e tasti magnetici.
+macro, clic automatico, tasti magnetici e tastiere supportate da OpenKey.
 
 Contenuto dell'archivio
 -----------------------

@@ -4,7 +4,7 @@ use serde_json::Value;
 use std::sync::mpsc::Sender;
 
 #[derive(Clone, Debug)]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[allow(dead_code)]
 pub enum AppEvent {
     ToggleAutoclicker,
     NextProfile,
@@ -13,7 +13,8 @@ pub enum AppEvent {
     PlayMacro(String),
     RecordedStep(Value),
     MacroFinished,
-    /// Windows ha rifiutato gli eventi iniettati (finestra con privilegi più alti).
+    /// Gli input iniettati non sono stati accettati (finestra con privilegi più
+    /// alti su Windows, permessi su uinput/input su Linux).
     InputBlocked,
     /// L'icona nell'area di notifica ha chiesto la chiusura totale.
     TrayQuit,

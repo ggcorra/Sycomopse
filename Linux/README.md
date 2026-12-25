@@ -2,8 +2,15 @@
 
 Versione Linux dell'app Mouse Control Center (Rust + egui). Funziona su X11 e Wayland.
 
+Il codice sorgente è unico per Windows e Linux e sta in
+[`../razer-controller-rs`](../razer-controller-rs); le parti specifiche di Linux
+sono nei file `linux.rs` di `src/hook`, `src/input`, `src/recorder` e
+`src/tray`. Questa cartella contiene solo il pacchetto: script, voce di menu,
+icona e regola udev.
+
 ## Funzioni
 
+- **Scelta del dispositivo** all'avvio e **tastiere supportate da OpenKey** (tasti, macro, LED, polling, batteria).
 - **Connessione ai mouse OpenMouse** tramite HID (hidapi): DPI, polling rate, batteria, foto del modello.
 - **Tasti magnetici** per i mouse che li supportano: punto di attuazione, rapid trigger e durezza click/aptica (Logitech PRO X2/X3 SUPERSTRIKE HITS), modo meccanico/TMR, punto di attuazione e rapid trigger (Finalmouse Starlight X TMR).
 - **Rimappatura dei 5 tasti standard** (sinistro, destro, rotellina, indietro, avanti) con hook evdev e mouse virtuale uinput:
@@ -33,12 +40,13 @@ sudo apt install build-essential curl libgl1 libx11-6 libxkbcommon-x11-0 libwayl
 
 ```bash
 ./scripts/build.sh
-./target/release/mouse-control-center
+../razer-controller-rs/target/release/mouse-control-center
 ```
 
 Oppure direttamente:
 
 ```bash
+cd ../razer-controller-rs
 cargo run --release --locked
 ```
 
@@ -110,6 +118,7 @@ Se non vuoi installare la regola udev, puoi avviare l'app con i permessi adatti 
 ## Test
 
 ```bash
+cd ../razer-controller-rs
 cargo test --locked
-cargo clippy --all-targets --locked -- -D warnings
+cargo clippy --all-targets --locked
 ```

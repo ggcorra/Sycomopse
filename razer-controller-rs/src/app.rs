@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::ui::canvas::MousePhoto;
 use crate::events::{AppEvent, AppSender};
 use crate::hook::{start_hook, HookHandle};
-use crate::input::function_key_vk;
+use crate::input::function_key_code;
 use crate::recorder::{start_recorder, RecorderHandle};
 use crate::settings::Settings;
 use crate::ui::theme::{self as ui_theme, tokens};
@@ -37,6 +37,8 @@ pub enum ViewMode {
     Picker,
     Mouse,
     Keyboard,
+    Cuffie,
+    Luci,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -510,10 +512,7 @@ impl ButtonEdit {
                     .map(|key| key.trim().to_lowercase())
                     .filter(|key| !key.is_empty())
                     .collect();
-                let known = keys
-                    .iter()
-                    .any(|key| crate::input::vk_for(key).is_some());
-                if keys.is_empty() || !known {
+                if !crate::input::combo_is_valid(&keys) {
                     None
                 } else {
                     Some(json!({
@@ -556,6 +555,8 @@ pub struct App {
     pub(crate) kb_connecting: Option<String>,
     pub(crate) kb_ui: Option<KbUi>,
     pub(crate) kb_error: Option<String>,
+    pub(crate) cuffie: crate::views::cuffie::CuffieUi,
+    pub(crate) luci: crate::views::luci::LuciUi,
 
     dev_tx: Sender<DevCmd>,
     dev_rx: Receiver<DevEvent>,
@@ -616,8 +617,8 @@ pub struct App {
 
     mappings: Arc<RwLock<Value>>,
     hook: HookHandle,
-    /// Icona nell'area di notifica attiva.
-    tray_active: bool,
+    /// Icona nell'area di notifica, se il desktop la supporta.
+    tray: Option<crate::tray::TrayHandle>,
 
     pub(crate) battery: Option<(u8, u8, bool)>,
     pub(crate) notify_enabled: bool,
@@ -639,11 +640,7 @@ impl App {
         ui_theme::install_fonts(&cc.egui_ctx);
         let mut app = Self::build_state(settings);
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
-        app.tray_active = crate::tray::start(
-            cc.egui_ctx.clone(),
-            app.tx.clone(),
-            crate::build_icon(),
-        );
+        app.tray = crate::tray::start(cc.egui_ctx.clone(), app.tx.clone(), crate::build_icon());
         crate::updater::spawn_check(app.updater_tx.clone());
         app
     }
@@ -671,10 +668,10 @@ impl App {
 
         let mappings = Arc::new(RwLock::new(Value::Object(remap.clone())));
         let hotkeys = [
-            function_key_vk(&settings.hotkey("autoclicker_toggle", "F6")),
-            function_key_vk(&settings.hotkey("switch_profile", "F7")),
-            function_key_vk(&settings.hotkey("macro_record_toggle", "F9")),
-            function_key_vk(&settings.hotkey("macro_play_toggle", "F10")),
+            function_key_code(&settings.hotkey("autoclicker_toggle", "F6")),
+            function_key_code(&settings.hotkey("switch_profile", "F7")),
+            function_key_code(&settings.hotkey("macro_record_toggle", "F9")),
+            function_key_code(&settings.hotkey("macro_play_toggle", "F10")),
         ];
         let hook = start_hook(mappings.clone(), tx.clone(), hotkeys);
 
@@ -698,6 +695,8 @@ impl App {
             kb_connecting: None,
             kb_ui: None,
             kb_error: None,
+            cuffie: crate::views::cuffie::CuffieUi::new(),
+            luci: crate::views::luci::LuciUi::new(),
 
             dev_tx,
             dev_rx,
@@ -759,7 +758,7 @@ impl App {
 
             mappings,
             hook,
-            tray_active: false,
+            tray: None,
 
             battery: None,
             notify_enabled,
@@ -955,7 +954,11 @@ impl App {
                     self.magnetic_status = message;
                     self.magnetic_status_ok = false;
                 }
-                DevEvent::Diagnostics(_lines) => {}
+                DevEvent::Diagnostics(lines) => {
+                    for line in lines {
+                        eprintln!("[Dispositivo] {line}");
+                    }
+                }
                 DevEvent::Candidates(cards) => {
                     self.mouse_cards = cards;
                 }
@@ -1280,7 +1283,7 @@ impl App {
                 }
                 AppEvent::InputBlocked => {
                     self.toast = Some((
-                        "Windows ha bloccato i tasti inviati. Avvia l'app come amministratore.".into(),
+                        crate::input::BLOCKED_MESSAGE.into(),
                         Instant::now(),
                     ));
                 }
@@ -1456,9 +1459,21 @@ impl App {
             self.ac_running = false;
         } else {
             self.save_autoclicker_config();
-            self.autoclicker.start();
-            self.ac_running = true;
+            if !self.ensure_input_ready() {
+                return;
+            }
+            self.ac_running = self.autoclicker.start();
         }
+    }
+
+    /// Controlla che l'iniezione sia disponibile prima di avviare clic
+    /// automatico o macro, con un avviso chiaro se manca.
+    fn ensure_input_ready(&mut self) -> bool {
+        if crate::input::ensure_devices().is_ok() {
+            return true;
+        }
+        self.toast = Some((crate::input::UNAVAILABLE_MESSAGE.into(), Instant::now()));
+        false
     }
 
     fn refresh_ac_state(&mut self) {
@@ -1499,6 +1514,9 @@ impl App {
             self.toast = Some(("Nessuna sequenza di azioni da riprodurre.".into(), Instant::now()));
             return;
         }
+        if !self.ensure_input_ready() {
+            return;
+        }
         let loops = if self.infinite { -1 } else { self.loops.max(1) };
         if self.player.play(self.steps.clone(), loops) {
             self.playing = true;
@@ -1510,7 +1528,7 @@ impl App {
             return;
         };
         let (steps, loops) = macro_contents(Some(macro_data));
-        if steps.is_empty() {
+        if steps.is_empty() || !self.ensure_input_ready() {
             return;
         }
         if self.player.play(steps, if loops <= 0 { -1 } else { loops }) {
@@ -1678,6 +1696,8 @@ impl App {
         self.recorder = None;
         self.hook.stop();
         self.kb.shutdown();
+        self.cuffie.chiudi();
+        self.luci.chiudi();
         let _ = self.dev_tx.send(DevCmd::Shutdown);
     }
 }
@@ -1685,15 +1705,20 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // La X non chiude: manda l'app nell'area di notifica. Il menu
-        // dell'icona ha la voce "Chiudi", che termina il processo.
-        if self.tray_active && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            crate::tray::hide_window();
+        // dell'icona ha la voce "Chiudi", che termina il processo. Dove la
+        // finestra non si può ripristinare (Wayland nativo) la X chiude l'app.
+        if let Some(tray) = &self.tray {
+            if crate::tray::can_hide_window() && ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                tray.hide_window(ctx);
+            }
         }
 
         self.drain_device_events();
         self.drain_update_events();
         self.drain_app_events();
+        let audio_attivo = self.cuffie.aggiorna();
+        let luci_attive = self.luci.aggiorna();
         self.tick_status(ctx);
         self.tick_pending_dpi();
         self.refresh_ac_state();
@@ -1714,6 +1739,8 @@ impl eframe::App for App {
         // Un risveglio al secondo riceve gli eventi del worker hardware e la
         // batteria; piu' frequente solo quando c'e' qualcosa da mostrare.
         let busy = self.toast.is_some()
+            || audio_attivo
+            || luci_attive
             || self.device_connecting
             || self.pending_dpi.is_some()
             || self.kb_scanning
@@ -2011,6 +2038,25 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn shortcut_requires_every_key_to_be_valid() {
+        let mut edit = ButtonEdit {
+            button_id: "button_x1".into(),
+            kind: 2,
+            target: 0,
+            keys: "ctrl+c".into(),
+            interval: 40,
+            macro_name: String::new(),
+            error: None,
+        };
+        assert!(edit.to_config().is_some());
+        edit.keys = "ctrl+nonvalido".into();
+        assert!(edit.to_config().is_none());
+        edit.keys = " + ".into();
+        assert!(edit.to_config().is_none());
+    }
 
     #[test]
     fn renders_all_pages_without_panicking() {

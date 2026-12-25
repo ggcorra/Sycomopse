@@ -28,6 +28,13 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     if !app.hook_running() {
         let _ = badge::status(ui, "Rimappatura non attiva", Tone::Warning);
         ui.add_space(tokens::SPACE_2);
+        if cfg!(target_os = "linux") {
+            let _ = text::hint(
+                ui,
+                "Serve accesso a /dev/uinput e /dev/input: esegui lo script di installazione o aggiungi l'utente al gruppo input.",
+            );
+            ui.add_space(tokens::SPACE_2);
+        }
     }
 
     let count = layout.buttons.len();

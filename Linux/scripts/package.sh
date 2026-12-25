@@ -4,12 +4,14 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 NAME="Mouse-Control-Center-Linux"
-VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+APP_DIR="$(cd ../razer-controller-rs && pwd)"
+TARGET_DIR="${CARGO_TARGET_DIR:-$APP_DIR/target}"
+VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$APP_DIR/Cargo.toml" | head -n 1)"
 
-cargo build --release --locked
+(cd "$APP_DIR" && cargo build --release --locked)
 
 rm -rf "dist/$NAME" "dist/$NAME.tar.gz"
-install -Dm755 target/release/mouse-control-center "dist/$NAME/mouse-control-center"
+install -Dm755 "$TARGET_DIR/release/mouse-control-center" "dist/$NAME/mouse-control-center"
 install -m755 package/install.sh scripts/uninstall.sh "dist/$NAME/"
 install -m644 LICENSE "dist/$NAME/"
 install -Dm644 assets/icon.png "dist/$NAME/assets/icon.png"
