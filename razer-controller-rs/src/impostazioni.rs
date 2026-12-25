@@ -38,9 +38,26 @@ pub struct Impostazione {
 /// Valori numerici modificati ma non ancora inviati, per id.
 pub type Bozze = HashMap<String, f64>;
 
+/// Legge un colore scritto come `"#rrggbb"` (mouse) o `{r, g, b}` (tastiere).
 fn colore(value: &Value) -> [u8; 3] {
+    if let Some(n) = value
+        .as_str()
+        .and_then(|testo| testo.strip_prefix('#'))
+        .and_then(|testo| u32::from_str_radix(testo, 16).ok())
+    {
+        return [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+    }
     let canale = |nome| value.get(nome).and_then(Value::as_u64).unwrap_or(0).min(255) as u8;
     [canale("r"), canale("g"), canale("b")]
+}
+
+/// Riscrive il colore nello stesso formato con cui il driver l'ha dato.
+pub fn valore_colore(modello: &Value, [r, g, b]: [u8; 3]) -> Value {
+    if modello.is_object() {
+        json!({ "r": r, "g": g, "b": b })
+    } else {
+        json!(format!("#{r:02x}{g:02x}{b:02x}"))
+    }
 }
 
 fn decimali(step: f64) -> usize {
@@ -121,10 +138,11 @@ fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> O
         }
         "range" => {
             let min = voce.min.unwrap_or(0.0);
-            let max = voce.max.unwrap_or(100.0).max(min);
+            // Senza un massimo dichiarato è il driver a rifiutare i valori errati.
+            let max = voce.max.unwrap_or(1_000_000.0).max(min);
             let step = voce.step.filter(|s| *s > 0.0).unwrap_or(1.0);
-            let attuale = voce.value.as_f64().unwrap_or(min);
-            let mut bozza = bozze.get(&voce.id).copied().unwrap_or(attuale);
+            let attuale = voce.value.as_f64();
+            let mut bozza = bozze.get(&voce.id).copied().or(attuale).unwrap_or(min);
             // La scrittura parte solo con "Applica": digitando, ogni cifra
             // intermedia finirebbe nella memoria del dispositivo.
             if input::decimal_input(
@@ -138,7 +156,7 @@ fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> O
             ) {
                 bozze.insert(voce.id.clone(), bozza);
             }
-            if (bozza - attuale).abs() > step / 2.0
+            if attuale.is_none_or(|attuale| (bozza - attuale).abs() > step / 2.0)
                 && ui.add(Button::primary("Applica")).clicked()
             {
                 bozze.remove(&voce.id);
@@ -160,14 +178,27 @@ fn riga(ui: &mut Ui, theme: &Theme, voce: &Impostazione, bozze: &mut Bozze) -> O
             if ui.color_edit_button_srgb(&mut rgb).changed() {
                 ui.data_mut(|d| d.insert_temp(id, rgb));
             }
-            if rgb != colore(&voce.value) && ui.add(Button::primary("Applica")).clicked() {
+            if (voce.value.is_null() || rgb != colore(&voce.value))
+                && ui.add(Button::primary("Applica")).clicked() {
                 ui.data_mut(|d| d.remove::<[u8; 3]>(id));
-                nuovo = Some(json!({ "r": rgb[0], "g": rgb[1], "b": rgb[2] }));
+                nuovo = Some(valore_colore(&voce.value, rgb));
             }
         }
         "action" => {
-            if ui.add(Button::secondary("Esegui")).clicked() {
-                nuovo = Some(Value::Null);
+            // I ripristini cancellano la memoria del dispositivo: due clic.
+            let id = ui.make_persistent_id("conferma");
+            if !ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false) {
+                if ui.add(Button::secondary("Esegui")).clicked() {
+                    ui.data_mut(|d| d.insert_temp(id, true));
+                }
+            } else {
+                if ui.add(Button::danger("Conferma")).clicked() {
+                    ui.data_mut(|d| d.remove::<bool>(id));
+                    nuovo = Some(json!(true));
+                }
+                if ui.add(Button::secondary("Annulla")).clicked() {
+                    ui.data_mut(|d| d.remove::<bool>(id));
+                }
             }
         }
         _ => {
@@ -193,6 +224,15 @@ mod tests {
         assert_eq!(decimali(0.1), 1);
         assert_eq!(decimali(0.05), 2);
         assert_eq!(decimali(0.005), 3);
+    }
+
+    #[test]
+    fn colori_nei_due_formati() {
+        for valore in [json!("#0a14ff"), json!({"r": 10, "g": 20, "b": 255})] {
+            assert_eq!(colore(&valore), [10, 20, 255]);
+            assert_eq!(valore_colore(&valore, [10, 20, 255]), valore);
+        }
+        assert_eq!(valore_colore(&Value::Null, [1, 2, 3]), json!("#010203"));
     }
 
     #[test]

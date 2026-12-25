@@ -232,7 +232,11 @@ async function connectToInterfaceLocked(info: HidInterfaceInfo, configuration: b
       await withTimeout(client.open(), OPEN_TIMEOUT_MS, `${name}.open()`);
       const status = await readInitialStatus(info, client, name, configuration);
       await client.close().catch(() => undefined);
-      return { key: info.key, brand: candidate.brand, status, driver: name };
+      // Il client che ha letto lo stato serve a `settings.ts`; non va nel JSON.
+      return Object.defineProperty(
+        { key: info.key, brand: candidate.brand, status, driver: name } as ConnectedDevice,
+        "client", { value: client, enumerable: false },
+      );
     } catch (error) {
       await client.close().catch(() => undefined);
       const message = error instanceof Error ? error.message : String(error);

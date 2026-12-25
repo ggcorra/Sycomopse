@@ -3,7 +3,8 @@
 // Copyright the OpenMouse Project. License: AGPL-3.0-or-later.
 //
 // Exposes a small JSON-in/JSON-out API to Rust:
-//   listCandidates, connect, connectBattery, deviceImage, write (dpi/pollingRate).
+//   listCandidates, connect, connectBattery, deviceImage, write (dpi/pollingRate),
+//   setSetting (tutto ciò che `connect` elenca in `settings`; vedi ../API.md).
 
 import "./globals";
 import { connectToInterface, listCandidateInterfaces, type CandidateInterface } from "./native-hid/scan";
@@ -12,10 +13,18 @@ import * as genericWrite from "./native-hid/write";
 import { deviceCapabilities, dpiBounds } from "./native-hid/write";
 import * as logitechWrite from "./native-hid/logitech-actions";
 import { razerSessionScope, syncRazerSessions } from "./razer-session";
+import { buildSettings, dpiLimitsByKey, writeSetting, type Overlay } from "./settings";
 
 let lastList = new Map<string, CandidateInterface>();
 const lastStatus = new Map<string, any>();
 const lastBrand = new Map<string, string>();
+const lastDriver = new Map<string, string>();
+/** Valori di sola scrittura, per connessione fisica. */
+const written = new Map<string, Overlay>();
+
+function scopeOf(candidate: CandidateInterface): string {
+  return razerSessionScope(candidate.info.key, candidate.info.connectionToken);
+}
 
 async function resolveCandidate(key: string): Promise<CandidateInterface> {
   const cached = lastList.get(key);
@@ -44,7 +53,13 @@ async function connect(argsJson: string, batteryOnly: boolean): Promise<string> 
   Object.assign(device.status, { dpiLimits: bounds, driverName: device.driver });
   lastStatus.set(argsJson, device.status);
   lastBrand.set(argsJson, brand);
-  return JSON.stringify(device);
+  lastDriver.set(argsJson, device.driver);
+  dpiLimitsByKey.set(candidate.info.key, bounds);
+  // La lettura rapida della batteria non carica tutta la configurazione.
+  const settings = batteryOnly
+    ? undefined
+    : buildSettings(device.status, (device as any).client, written.get(scopeOf(candidate)));
+  return JSON.stringify({ ...device, settings });
 }
 
 (globalThis as any).__api = {
@@ -52,11 +67,9 @@ async function connect(argsJson: string, batteryOnly: boolean): Promise<string> 
   async listCandidates(): Promise<string> {
     const candidates = await listCandidateInterfaces();
     lastList = new Map(candidates.map((candidate) => [candidate.info.key, candidate]));
-    syncRazerSessions(
-      candidates.map((candidate) =>
-        razerSessionScope(candidate.info.key, candidate.info.connectionToken),
-      ),
-    );
+    const scopes = new Set(candidates.map(scopeOf));
+    syncRazerSessions(scopes);
+    for (const scope of written.keys()) if (!scopes.has(scope)) written.delete(scope);
     return JSON.stringify(candidates);
   },
 
@@ -80,6 +93,17 @@ async function connect(argsJson: string, batteryOnly: boolean): Promise<string> 
   /** Same status read with the background battery-poll shortcut. */
   async connectBattery(key: string): Promise<string> {
     return connect(key, true);
+  },
+
+  /** Scrive una voce di `settings` e restituisce il valore riletto dal mouse. */
+  async setSetting(argsJson: string): Promise<string> {
+    const { key, id, value } = JSON.parse(argsJson) as { key: string; id: string; value: unknown };
+    const candidate = await resolveCandidate(key);
+    const scope = scopeOf(candidate);
+    const result = await writeSetting(candidate.info, lastDriver.get(key), id, value, written.get(scope) ?? {});
+    written.set(scope, { ...written.get(scope), ...result.remember });
+    if (lastStatus.has(key)) Object.assign(lastStatus.get(key), result.status);
+    return JSON.stringify(result.value);
   },
 
   /** Writes DPI or polling rate and resolves to the value the mouse applied. */
