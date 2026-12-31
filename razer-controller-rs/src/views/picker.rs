@@ -1,6 +1,5 @@
 //! Selettore dispositivi (stile Logitech G HUB): schede di mouse e tastiere
-//! collegati. Le cuffie e gli altri HID non compaiono: l'elenco contiene solo
-//! mouse con driver OpenMouse e tastiere con un protocollo OpenKey.
+//! collegati, più le pagine Audio e cuffie e Illuminazione, sempre presenti.
 
 use crate::app::App;
 use crate::ui::icons::{self, battery_icon, Icon};
@@ -11,6 +10,14 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2,
 };
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tipo {
+    Mouse,
+    Tastiera,
+    Cuffie,
+    Luci,
+}
+
 #[derive(Clone)]
 struct Card {
     key: String,
@@ -18,7 +25,7 @@ struct Card {
     subtitle: String,
     detail: String,
     icon: Icon,
-    is_keyboard: bool,
+    tipo: Tipo,
     battery: Option<(u8, bool)>,
     active: bool,
     busy: bool,
@@ -50,7 +57,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
                 "Collegato via USB / wireless".into()
             },
             icon: Icon::Mouse,
-            is_keyboard: false,
+            tipo: Tipo::Mouse,
             battery: if connected {
                 app.battery.map(|(level, _, charging)| (level, charging))
             } else {
@@ -110,10 +117,40 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             subtitle: format!("Tastiera · {brand}").trim_end_matches(" · ").to_string(),
             detail,
             icon: Icon::Keyboard,
-            is_keyboard: true,
+            tipo: Tipo::Tastiera,
             battery,
             active: connected && app.view == crate::app::ViewMode::Keyboard,
             busy: connecting,
+        });
+    }
+
+    let nessun_dispositivo = cards.is_empty();
+    for (tipo, nome, sottotitolo, dettaglio, icon) in [
+        (
+            Tipo::Cuffie,
+            "AUDIO E CUFFIE",
+            "Equalizzatore, surround, microfono",
+            app.cuffie.dettaglio(),
+            Icon::Headphones,
+        ),
+        (
+            Tipo::Luci,
+            "ILLUMINAZIONE",
+            "RGB di tutte le periferiche",
+            app.luci.dettaglio(),
+            Icon::Lightbulb,
+        ),
+    ] {
+        cards.push(Card {
+            key: String::new(),
+            name: nome.into(),
+            subtitle: sottotitolo.into(),
+            detail: dettaglio,
+            icon,
+            tipo,
+            battery: None,
+            active: false,
+            busy: false,
         });
     }
 
@@ -178,13 +215,13 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    if cards.is_empty() {
+                    if nessun_dispositivo {
                         ui.add_space(tokens::SPACE_6);
                         ui.horizontal(|ui| {
                             ui.add_space(tokens::PAGE_PAD);
                             ui.vertical(|ui| {
                                 ui.label(
-                                    RichText::new("Nessun dispositivo supportato trovato")
+                                    RichText::new("Nessun mouse o tastiera supportati")
                                         .font(theme::font_label())
                                         .color(theme.text_primary),
                                 );
@@ -198,7 +235,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
                                 );
                             });
                         });
-                        return;
+                        ui.add_space(tokens::SPACE_6);
                     }
                     let avail = (ui.available_width() - tokens::PAGE_PAD * 2.0).max(260.0);
                     let gap = tokens::SPACE_4;
@@ -237,10 +274,17 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         app.open_picker();
     }
     if let Some(card) = pick {
-        if card.is_keyboard {
-            app.pick_keyboard(&card.key);
-        } else {
-            app.pick_mouse(&card.key);
+        match card.tipo {
+            Tipo::Mouse => app.pick_mouse(&card.key),
+            Tipo::Tastiera => app.pick_keyboard(&card.key),
+            Tipo::Cuffie => {
+                app.cuffie.apri();
+                app.view = crate::app::ViewMode::Cuffie;
+            }
+            Tipo::Luci => {
+                app.luci.apri();
+                app.view = crate::app::ViewMode::Luci;
+            }
         }
     }
 }

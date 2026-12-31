@@ -3,6 +3,7 @@
 //! Ogni operazione apre l'interfaccia, esegue il comando e la richiude, come fa
 //! OpenMouse Desktop: tenere aperto il dispositivo blocca l'input su vari mouse.
 
+use crate::impostazioni::Impostazione;
 use crate::openmouse::MouseRuntime;
 use serde_json::Value;
 use std::fmt;
@@ -85,6 +86,8 @@ pub struct DeviceInfo {
     pub battery_state: String,
     pub analog: Option<AnalogTuning>,
     pub finalmouse: Option<FinalmouseTmr>,
+    /// Impostazioni generiche dichiarate dal driver (vedi `openmouse/API.md`).
+    pub settings: Vec<Impostazione>,
 }
 
 impl Default for DeviceInfo {
@@ -106,6 +109,7 @@ impl Default for DeviceInfo {
             battery_state: String::new(),
             analog: None,
             finalmouse: None,
+            settings: Vec::new(),
         }
     }
 }
@@ -121,6 +125,9 @@ pub struct MouseCard {
     pub product_id: u16,
 }
 
+/// Chiamata al bundle OpenMouse; nei test è sostituita da una finta.
+type Chiamata = Box<dyn Fn(&'static str, Option<String>) -> Result<String, String> + Send>;
+
 pub struct Device {
     pub vendor_id: u16,
     pub product_id: u16,
@@ -128,13 +135,17 @@ pub struct Device {
     pub is_connected: bool,
     pub last_scan: Vec<String>,
     pub info: Option<DeviceInfo>,
-    runtime: MouseRuntime,
+    chiamata: Chiamata,
     key: Option<String>,
     brand: String,
 }
 
 impl Device {
     pub fn new(runtime: MouseRuntime) -> Self {
+        Self::con_chiamata(Box::new(move |funzione, arg| runtime.call(funzione, arg)))
+    }
+
+    fn con_chiamata(chiamata: Chiamata) -> Self {
         Device {
             vendor_id: 0,
             product_id: 0,
@@ -142,14 +153,14 @@ impl Device {
             is_connected: false,
             last_scan: Vec::new(),
             info: None,
-            runtime,
+            chiamata,
             key: None,
             brand: String::new(),
         }
     }
 
     fn call(&self, function: &'static str, arg: Option<String>) -> Result<String, DeviceError> {
-        self.runtime.call(function, arg).map_err(DeviceError::Comm)
+        (self.chiamata)(function, arg).map_err(DeviceError::Comm)
     }
 
     /// Elenco dei mouse collegati candidati (sola lettura, non apre nulla).
@@ -275,104 +286,15 @@ impl Device {
                     let connected: Value = serde_json::from_str(&reply).map_err(|e| {
                         DeviceError::Comm(format!("Risposta connessione non valida: {e}"))
                     })?;
-                    let status = connected.get("status").cloned().unwrap_or(Value::Null);
-                    let brand = connected
-                        .get("brand")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
                     let driver = connected
                         .get("driver")
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_string();
-                    let name = status
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| {
-                            if product.is_empty() {
-                                key.clone()
-                            } else {
-                                product.clone()
-                            }
-                        });
-
-                    let mut info = DeviceInfo {
-                        key: key.clone(),
-                        name: name.clone(),
-                        brand: brand.clone(),
-                        vendor_id,
-                        product_id,
-                        ..DeviceInfo::default()
-                    };
-                    info.dpi = status
-                        .get("dpi")
-                        .and_then(Value::as_f64)
-                        .map(|v| v.round() as i32)
-                        .filter(|v| *v > 0)
-                        .unwrap_or(0);
-                    info.polling_rate = status
-                        .get("pollingRateHz")
-                        .and_then(Value::as_f64)
-                        .map(|v| v.round() as i32)
-                        .filter(|v| *v > 0)
-                        .unwrap_or(0);
-                    info.supported_polling_rates = status
-                        .get("supportedPollingRates")
-                        .and_then(Value::as_array)
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(Value::as_f64)
-                                .map(|v| v.round() as i32)
-                                .filter(|v| *v > 0)
-                                .collect::<Vec<_>>()
-                        })
-                        .unwrap_or_default();
-                    if let Some(limits) = status.get("dpiLimits") {
-                        if let Some(value) = limits
-                            .get("min")
-                            .and_then(Value::as_f64)
-                            .filter(|v| *v > 0.0)
-                        {
-                            info.dpi_min = value.round() as i32;
-                        }
-                        if let Some(value) = limits
-                            .get("max")
-                            .and_then(Value::as_f64)
-                            .filter(|v| *v > 0.0)
-                        {
-                            info.dpi_max = value.round() as i32;
-                        }
-                        if let Some(value) = limits
-                            .get("step")
-                            .and_then(Value::as_f64)
-                            .filter(|v| *v > 0.0)
-                        {
-                            info.dpi_step = value.round() as i32;
-                        }
-                    }
-                    if info.dpi_max < info.dpi_min {
-                        info.dpi_max = info.dpi_min;
-                    }
-                    apply_known_dpi_limits(&mut info);
-                    info.battery_percent = status
-                        .get("batteryPercent")
-                        .and_then(Value::as_f64)
-                        .map(|v| v.clamp(0.0, 100.0).round() as u8);
-                    info.battery_state = status
-                        .get("batteryState")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    info.charging = matches!(
-                        info.battery_state.as_str(),
-                        "Charging" | "Charging slowly"
-                    );
-                    info.analog = parse_analog_tuning(&status);
-                    info.finalmouse = parse_finalmouse_tmr(&status);
+                    let info =
+                        info_da_risposta(&connected, &key, vendor_id, product_id, &product);
+                    let brand = info.brand.clone();
+                    let name = info.name.clone();
 
                     self.key = Some(key);
                     self.brand = brand;
@@ -481,6 +403,37 @@ impl Device {
             }
         }
         Ok(applied)
+    }
+
+    /// Chiave dell'interfaccia collegata.
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// Scrive un'impostazione generica; lo stato va poi riletto con [`Device::rileggi`].
+    pub fn set_setting(&mut self, id: &str, value: &Value) -> Result<(), DeviceError> {
+        let key = self.key.clone().ok_or(DeviceError::NotConnected)?;
+        let arg = serde_json::json!({ "key": key, "id": id, "value": value }).to_string();
+        self.call("setSetting", Some(arg))?;
+        Ok(())
+    }
+
+    /// Rilegge stato e impostazioni dopo una scrittura: un cambio può
+    /// modificarne altri.
+    pub fn rileggi(&mut self) -> Result<DeviceInfo, DeviceError> {
+        let key = self.key.clone().ok_or(DeviceError::NotConnected)?;
+        let reply = self.call("connect", Some(key.clone()))?;
+        let connected: Value = serde_json::from_str(&reply)
+            .map_err(|e| DeviceError::Comm(format!("Risposta connessione non valida: {e}")))?;
+        let info = info_da_risposta(
+            &connected,
+            &key,
+            self.vendor_id,
+            self.product_id,
+            &self.product_name,
+        );
+        self.info = Some(info.clone());
+        Ok(info)
     }
 
     pub fn set_dpi(&mut self, dpi_x: i32, _dpi_y: i32) -> Result<i32, DeviceError> {
@@ -653,6 +606,138 @@ impl Device {
     }
 }
 
+/// Stato del mouse a partire dalla risposta di `connect`.
+fn info_da_risposta(
+    connected: &Value,
+    key: &str,
+    vendor_id: u16,
+    product_id: u16,
+    product: &str,
+) -> DeviceInfo {
+    let status = connected.get("status").cloned().unwrap_or(Value::Null);
+    let brand = connected
+        .get("brand")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let name = status
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if product.is_empty() {
+                key.to_string()
+            } else {
+                product.to_string()
+            }
+        });
+
+    let mut info = DeviceInfo {
+        key: key.to_string(),
+        name,
+        brand,
+        vendor_id,
+        product_id,
+        ..DeviceInfo::default()
+    };
+    info.dpi = status
+        .get("dpi")
+        .and_then(Value::as_f64)
+        .map(|v| v.round() as i32)
+        .filter(|v| *v > 0)
+        .unwrap_or(0);
+    info.polling_rate = status
+        .get("pollingRateHz")
+        .and_then(Value::as_f64)
+        .map(|v| v.round() as i32)
+        .filter(|v| *v > 0)
+        .unwrap_or(0);
+    info.supported_polling_rates = status
+        .get("supportedPollingRates")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_f64)
+                .map(|v| v.round() as i32)
+                .filter(|v| *v > 0)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    if let Some(limits) = status.get("dpiLimits") {
+        if let Some(value) = limits
+            .get("min")
+            .and_then(Value::as_f64)
+            .filter(|v| *v > 0.0)
+        {
+            info.dpi_min = value.round() as i32;
+        }
+        if let Some(value) = limits
+            .get("max")
+            .and_then(Value::as_f64)
+            .filter(|v| *v > 0.0)
+        {
+            info.dpi_max = value.round() as i32;
+        }
+        if let Some(value) = limits
+            .get("step")
+            .and_then(Value::as_f64)
+            .filter(|v| *v > 0.0)
+        {
+            info.dpi_step = value.round() as i32;
+        }
+    }
+    if info.dpi_max < info.dpi_min {
+        info.dpi_max = info.dpi_min;
+    }
+    apply_known_dpi_limits(&mut info);
+    info.battery_percent = status
+        .get("batteryPercent")
+        .and_then(Value::as_f64)
+        .map(|v| v.clamp(0.0, 100.0).round() as u8);
+    info.battery_state = status
+        .get("batteryState")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    info.charging = matches!(
+        info.battery_state.as_str(),
+        "Charging" | "Charging slowly"
+    );
+    info.analog = parse_analog_tuning(&status);
+    info.finalmouse = parse_finalmouse_tmr(&status);
+    info.settings = parse_settings(connected.get("settings"));
+    info
+}
+
+/// Impostazioni del driver: quelle sconosciute o malformate vengono saltate,
+/// senza compromettere la connessione.
+fn parse_settings(settings: Option<&Value>) -> Vec<Impostazione> {
+    let mut elenco: Vec<Impostazione> = Vec::new();
+    for voce in settings.and_then(Value::as_array).into_iter().flatten() {
+        let Ok(voce) = serde_json::from_value::<Impostazione>(voce.clone()) else {
+            continue;
+        };
+        let valida = match voce.kind.as_str() {
+            "bool" => voce.value.is_boolean() || voce.value.is_null(),
+            "select" => !voce.options.is_empty(),
+            "range" => voce.value.is_number() || voce.value.is_null(),
+            "color" | "action" => true,
+            _ => false,
+        };
+        if valida
+            && !voce.id.is_empty()
+            && !voce.group.is_empty()
+            && !voce.label.is_empty()
+            && !elenco.iter().any(|altra| altra.id == voce.id)
+        {
+            elenco.push(voce);
+        }
+    }
+    elenco
+}
+
 fn json_i32(value: &Value, key: &str, fallback: i32) -> i32 {
     value
         .get(key)
@@ -753,6 +838,7 @@ fn apply_known_dpi_limits(info: &mut DeviceInfo) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn info(vendor_id: u16, product_id: u16) -> DeviceInfo {
         DeviceInfo {
@@ -760,6 +846,71 @@ mod tests {
             product_id,
             ..DeviceInfo::default()
         }
+    }
+
+    #[test]
+    fn settings_malformate_o_sconosciute_vengono_saltate() {
+        let risposta = json!({"settings": [
+            {"id": "a", "group": "Sensore", "label": "A", "kind": "bool", "value": true, "writable": true},
+            {"id": "b", "group": "Sensore", "label": "B", "kind": "futuro", "value": 1},
+            {"id": "c", "group": "Sensore", "label": "C", "kind": "select", "value": 1},
+            {"id": "d", "group": "Sensore", "label": "D", "kind": "range", "value": "x"},
+            {"id": "", "group": "Sensore", "label": "E", "kind": "bool"},
+            {"id": "a", "group": "Sensore", "label": "doppia", "kind": "bool"},
+            {"id": "f", "group": "Sensore", "label": "F", "kind": "bool", "writable": "si"},
+            "non un oggetto",
+            null,
+            {"id": "g", "group": "Illuminazione", "label": "G", "kind": "color", "value": null}
+        ]});
+        let ids: Vec<String> = parse_settings(risposta.get("settings"))
+            .into_iter()
+            .map(|voce| voce.id)
+            .collect();
+        assert_eq!(ids, ["a", "g"]);
+        assert!(parse_settings(None).is_empty());
+        assert!(parse_settings(Some(&json!("rotto"))).is_empty());
+    }
+
+    /// Mouse finto: `setSetting` rifiuta i valori non booleani.
+    fn finto() -> Device {
+        let stato = std::sync::Mutex::new(false);
+        Device::con_chiamata(Box::new(move |funzione, arg| match funzione {
+            "listCandidates" => Ok(json!([{"info": {"key": "k", "vendorId": 1, "productId": 2}}]).to_string()),
+            "connect" => {
+                let acceso = *stato.lock().unwrap();
+                let mut settings = vec![json!({"id": "motionSync", "group": "Sensore",
+                    "label": "Motion Sync", "kind": "bool", "value": acceso, "writable": true})];
+                // Un cambio può far comparire altre impostazioni.
+                if acceso {
+                    settings.push(json!({"id": "extra", "group": "Sensore", "label": "Extra",
+                        "kind": "action", "value": null, "writable": true}));
+                }
+                Ok(json!({"brand": "Finta", "status": {"name": "Mouse finto", "dpi": 800},
+                    "settings": settings}).to_string())
+            }
+            "setSetting" => {
+                let arg: Value = serde_json::from_str(&arg.unwrap()).unwrap();
+                assert_eq!((&arg["key"], &arg["id"]), (&json!("k"), &json!("motionSync")));
+                let valore = arg["value"].as_bool().ok_or("Valore non valido.")?;
+                *stato.lock().unwrap() = valore;
+                Ok(valore.to_string())
+            }
+            altro => Err(format!("chiamata inattesa {altro}")),
+        }))
+    }
+
+    #[test]
+    fn set_setting_scrive_e_rilegge() {
+        let mut device = finto();
+        assert!(device.set_setting("motionSync", &json!(true)).is_err());
+        device.connect().unwrap();
+        assert_eq!(device.info.as_ref().unwrap().settings.len(), 1);
+        device.set_setting("motionSync", &json!(true)).unwrap();
+        let info = device.rileggi().unwrap();
+        assert_eq!(info.settings.len(), 2);
+        assert_eq!(info.settings[0].value, json!(true));
+        assert!(device.set_setting("motionSync", &json!("boh")).is_err());
+        assert_eq!(device.rileggi().unwrap().settings[0].value, json!(true));
     }
 
     #[test]

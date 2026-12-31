@@ -3,7 +3,7 @@
 //! Le coordinate sono percentuali (0..1) rispetto al rettangolo del mouse in
 //! vetrina: la foto ritagliata sul bordo trasparente, oppure la sagoma di
 //! riserva. Ogni modello ha i suoi tasti: quelli che l'app rimappa e i tasti
-//! fisici che Windows non consegna al hook, segnati ma non modificabili.
+//! fisici che l'app non rimappa, segnati ma non modificabili.
 
 /// Un tasto rimappabile: identificativo, nome mostrato e posizione.
 #[derive(Clone, Copy)]

@@ -2,8 +2,17 @@
 
 Versione Linux dell'app Mouse Control Center (Rust + egui). Funziona su X11 e Wayland.
 
+Il codice sorgente è unico per Windows e Linux e sta in
+[`../razer-controller-rs`](../razer-controller-rs); le parti specifiche di Linux
+sono nei file `linux.rs` di `src/hook`, `src/input`, `src/recorder` e
+`src/tray`. Questa cartella contiene solo il pacchetto: script, voce di menu,
+icona e regola udev.
+
 ## Funzioni
 
+- **Scelta del dispositivo** all'avvio e **tastiere supportate da OpenKey** (tasti, magnetici, macro, luci, impostazioni, backup).
+- **Audio e cuffie**: equalizzatore e surround 7.1 virtuale con PipeWire, funzioni delle cuffie supportate.
+- **Illuminazione** di tutte le periferiche tramite OpenRGB.
 - **Connessione ai mouse OpenMouse** tramite HID (hidapi): DPI, polling rate, batteria, foto del modello.
 - **Tasti magnetici** per i mouse che li supportano: punto di attuazione, rapid trigger e durezza click/aptica (Logitech PRO X2/X3 SUPERSTRIKE HITS), modo meccanico/TMR, punto di attuazione e rapid trigger (Finalmouse Starlight X TMR).
 - **Rimappatura dei 5 tasti standard** (sinistro, destro, rotellina, indietro, avanti) con hook evdev e mouse virtuale uinput:
@@ -22,25 +31,36 @@ I tasti extra dei mouse (per esempio il tasto DPI sotto il mouse) restano quelli
 - Rust stabile recente e un compilatore C (`gcc` o `clang`) per compilare il progetto.
 - `curl` per scaricare le foto dei mouse (se manca, l'app funziona lo stesso senza foto).
 - Librerie grafiche runtime per X11 o Wayland (di solito già presenti).
+- Facoltativi: PipeWire 1.0 o successivo (equalizzatore e surround) e OpenRGB con il server attivo (illuminazione).
 
 Esempio Debian/Ubuntu:
 
 ```bash
-sudo apt install build-essential curl libgl1 libx11-6 libwayland-client0
+sudo apt install build-essential curl libgl1 libx11-6 libxkbcommon-x11-0 libwayland-client0
 ```
 
 ## Compilare ed eseguire
 
 ```bash
 ./scripts/build.sh
-./target/release/mouse-control-center
+../razer-controller-rs/target/release/mouse-control-center
 ```
 
 Oppure direttamente:
 
 ```bash
+cd ../razer-controller-rs
 cargo run --release --locked
 ```
+
+## Creare il pacchetto
+
+```bash
+./scripts/package.sh
+```
+
+Crea `dist/Mouse-Control-Center-Linux.tar.gz`, lo stesso archivio allegato alle
+release di GitHub.
 
 ## Installare per l'utente corrente
 
@@ -101,6 +121,7 @@ Se non vuoi installare la regola udev, puoi avviare l'app con i permessi adatti 
 ## Test
 
 ```bash
+cd ../razer-controller-rs
 cargo test --locked
-cargo clippy --all-targets --locked -- -D warnings
+cargo clippy --all-targets --locked
 ```

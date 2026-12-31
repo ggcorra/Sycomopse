@@ -5,6 +5,7 @@ mod device;
 mod engine;
 mod events;
 mod hook;
+mod impostazioni;
 mod input;
 mod keyboard;
 mod openmouse;
@@ -25,8 +26,10 @@ fn main() -> eframe::Result<()> {
     set_app_identity();
     let settings = settings::Settings::load(settings::default_config_path());
 
-    let options = eframe::NativeOptions {
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_app_id("mouse-control-center")
             .with_inner_size([
                 ui::tokens::INITIAL_WINDOW_W,
                 ui::tokens::INITIAL_WINDOW_H,
@@ -35,6 +38,15 @@ fn main() -> eframe::Result<()> {
             .with_icon(build_icon()),
         ..Default::default()
     };
+    #[cfg(target_os = "linux")]
+    if tray::force_x11_requested() {
+        options.event_loop_builder = Some(Box::new(
+            |builder: &mut winit::event_loop::EventLoopBuilder<eframe::UserEvent>| {
+                use winit::platform::x11::EventLoopBuilderExtX11;
+                builder.with_x11();
+            },
+        ));
+    }
 
     eframe::run_native(
         "Controllo mouse",

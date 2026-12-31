@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Bundle JS dei driver OpenMouse eseguito da QuickJS nell'app.",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@openmouse/protocol": "0.85.1"

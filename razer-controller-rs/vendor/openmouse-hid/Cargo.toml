@@ -6,6 +6,12 @@ edition = "2021"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
-hidapi = "2.6.6"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
+
+# Su Linux il backend hidraw nativo evita le librerie C di sistema.
+[target.'cfg(target_os = "linux")'.dependencies]
+hidapi = { version = "2.6.6", default-features = false, features = ["linux-native-basic-udev"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+hidapi = "2.6.6"

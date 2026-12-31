@@ -2,15 +2,15 @@
 
 use crate::device::{AnalogButton, AnalogTuning, Device, DeviceInfo, FinalmouseTmr, MouseCard};
 use crate::engine::{AutoClicker, MacroPlayer};
-use crate::keyboard::{
-    KbCard, KbEvent, KbMacro, KbRgb, KeyboardWorker,
-};
+use crate::keyboard::{KbCard, KbCmd, KeyboardWorker};
 use crate::openmouse::MouseRuntime;
-use std::collections::HashMap;
 use crate::ui::canvas::MousePhoto;
+use crate::views::keyboard::{KbUi, Leave};
+use crate::views::luci::LuceEsterna;
 use crate::events::{AppEvent, AppSender};
 use crate::hook::{start_hook, HookHandle};
-use crate::input::function_key_vk;
+use crate::impostazioni::{Bozze, Impostazione};
+use crate::input::function_key_code;
 use crate::recorder::{start_recorder, RecorderHandle};
 use crate::settings::Settings;
 use crate::ui::theme::{self as ui_theme, tokens};
@@ -29,6 +29,7 @@ pub enum Page {
     Magnetic,
     Macro,
     Battery,
+    Avanzate,
 }
 
 /// Schermata principale: selettore dispositivi (stile G HUB), mouse o tastiera.
@@ -37,353 +38,8 @@ pub enum ViewMode {
     Picker,
     Mouse,
     Keyboard,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum KbPage {
-    Tasti,
-    Macro,
-    Led,
-    Polling,
-    Batteria,
-}
-
-/// Stato dell'editor tastiera (bozze locali non ancora scritti sulla tastiera).
-pub struct KbUi {
-    pub snapshot: crate::keyboard::KbSnapshot,
-    pub page: KbPage,
-    pub layer: String,
-    pub selected_slot: Option<u32>,
-    pub applied_slots: HashMap<String, Value>,
-    pub present_slots: HashMap<String, Value>,
-    pub keymap_dirty: bool,
-    /// 0 predefinito, 1 tasto, 2 scorciatoia/combinazione, 3 macro, 4 disabilita
-    pub edit_kind: usize,
-    pub edit_key_id: String,
-    pub edit_key_query: String,
-    pub edit_mods: u8,
-    pub edit_macro: usize,
-    pub macros: Vec<KbMacro>,
-    pub macro_dirty: bool,
-    pub selected_macro: Option<usize>,
-    pub macro_key_id: String,
-    pub macro_delay_ms: i64,
-    pub rgb: Option<KbRgb>,
-    pub rgb_dirty: bool,
-    pub polling_draft: Option<u32>,
-    pub status: String,
-    pub status_ok: bool,
-    pub writing: bool,
-}
-
-impl KbUi {
-    pub fn new(snapshot: crate::keyboard::KbSnapshot) -> Self {
-        let layer = snapshot.layers.first().cloned().unwrap_or_else(|| "base".into());
-        let (applied_slots, present_slots) = Self::load_slots(&snapshot, &layer);
-        let macros = snapshot.macros.clone().unwrap_or_default();
-        let rgb = snapshot.rgb.clone().or_else(|| default_rgb(&snapshot));
-        let polling_draft = snapshot.polling;
-        let edit_kind = 0;
-        Self {
-            snapshot,
-            page: KbPage::Tasti,
-            layer,
-            selected_slot: None,
-            applied_slots,
-            present_slots,
-            keymap_dirty: false,
-            edit_kind,
-            edit_key_id: String::new(),
-            edit_key_query: String::new(),
-            edit_mods: 0,
-            edit_macro: 0,
-            macros,
-            macro_dirty: false,
-            selected_macro: None,
-            macro_key_id: String::new(),
-            macro_delay_ms: 20,
-            rgb,
-            rgb_dirty: false,
-            polling_draft,
-            status: String::new(),
-            status_ok: true,
-            writing: false,
-        }
-    }
-
-    fn load_slots(snapshot: &crate::keyboard::KbSnapshot, layer: &str) -> (HashMap<String, Value>, HashMap<String, Value>) {
-        let mut slots = HashMap::new();
-        if let Some(keymap) = snapshot.keymaps.get(layer) {
-            for (slot, action) in &keymap.slots {
-                let kind = action.get("kind").and_then(Value::as_str).unwrap_or("default");
-                if kind != "default" {
-                    slots.insert(slot.clone(), action.clone());
-                }
-            }
-        }
-        (slots.clone(), slots)
-    }
-
-    pub fn load_layer(&mut self, layer: &str) {
-        self.layer = layer.to_string();
-        let (applied, present) = Self::load_slots(&self.snapshot, layer);
-        self.applied_slots = applied;
-        self.present_slots = present;
-        self.keymap_dirty = false;
-        self.selected_slot = None;
-    }
-
-    pub fn action_for(&self, slot: u32) -> Value {
-        self.present_slots
-            .get(&slot.to_string())
-            .cloned()
-            .unwrap_or_else(|| json!({ "kind": "default" }))
-    }
-
-    pub fn select_slot(&mut self, slot: u32) {
-        self.selected_slot = Some(slot);
-        self.edit_key_query.clear();
-        let action = self.action_for(slot);
-        let kind = action.get("kind").and_then(Value::as_str).unwrap_or("default");
-        self.edit_mods = 0;
-        self.edit_key_id.clear();
-        match kind {
-            "disabled" => self.edit_kind = 4,
-            "macro" => {
-                self.edit_kind = 3;
-                self.edit_macro = action.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-            }
-            "keyboard" => {
-                let usage = action.get("usage").and_then(Value::as_u64).unwrap_or(0) as u16;
-                let mods = action.get("modifiers").and_then(Value::as_u64).unwrap_or(0) as u8;
-                self.edit_key_id = self
-                    .snapshot
-                    .catalog
-                    .iter()
-                    .find(|entry| {
-                        entry.action.get("kind").and_then(Value::as_str) == Some("keyboard")
-                            && entry.action.get("usage").and_then(Value::as_u64) == Some(usage as u64)
-                            && entry.action.get("modifiers").and_then(Value::as_u64).unwrap_or(0) == 0
-                    })
-                    .map(|entry| entry.id.clone())
-                    .unwrap_or_default();
-                if mods == 0 {
-                    self.edit_kind = 1;
-                } else {
-                    self.edit_kind = 2;
-                    self.edit_mods = mods;
-                }
-            }
-            _ => self.edit_kind = 0,
-        }
-    }
-
-    pub fn update_selected_action(&mut self) {
-        let Some(slot) = self.selected_slot else {
-            return;
-        };
-        let entry = self.snapshot.key_entry(&self.edit_key_id).cloned();
-        let usage = entry
-            .as_ref()
-            .and_then(|entry| entry.action.get("usage"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as u16;
-        let action = match self.edit_kind {
-            1 => match entry {
-                Some(entry) => entry.action,
-                None => {
-                    self.status = "Scegli un tasto.".into();
-                    self.status_ok = false;
-                    return;
-                }
-            },
-            2 => {
-                if usage == 0 {
-                    self.status = "Scegli il tasto della combinazione.".into();
-                    self.status_ok = false;
-                    return;
-                }
-                json!({ "kind": "keyboard", "usage": usage, "modifiers": self.edit_mods })
-            }
-            3 => json!({ "kind": "macro", "index": self.edit_macro, "mode": "once", "repeat": 1 }),
-            4 => json!({ "kind": "disabled" }),
-            _ => json!({ "kind": "default" }),
-        };
-        let key = slot.to_string();
-        let is_default = action.get("kind").and_then(Value::as_str) == Some("default");
-        if is_default {
-            self.present_slots.remove(&key);
-        } else {
-            self.present_slots.insert(key, action);
-        }
-        self.keymap_dirty = true;
-        self.status = "Modifica pronta: premi Applica.".into();
-        self.status_ok = true;
-    }
-
-    /// slots da inviare: presenti + ripristino a `default` dei tasti tolti.
-    pub fn keymap_payload(&self) -> Value {
-        let mut slots = self.present_slots.clone();
-        for slot in self.applied_slots.keys() {
-            if !slots.contains_key(slot) {
-                slots.insert(slot.clone(), json!({ "kind": "default" }));
-            }
-        }
-        json!({ "layer": self.layer, "slots": slots })
-    }
-
-    pub fn mark_keymap_applied(&mut self) {
-        self.applied_slots = self.present_slots.clone();
-        self.keymap_dirty = false;
-        if let Some(keymap) = self.snapshot.keymaps.get_mut(&self.layer) {
-            keymap.slots = self
-                .present_slots
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-        }
-    }
-
-    pub fn new_macro(&mut self) {
-        let limit = self
-            .snapshot
-            .macro_limits
-            .as_ref()
-            .map(|limits| limits.slots.max(1))
-            .unwrap_or(16);
-        let mut index = 0usize;
-        while self.macros.iter().any(|m| m.index == index) && index < limit {
-            index += 1;
-        }
-        if index >= limit {
-            self.status = "Nessuno slot macro libero.".into();
-            self.status_ok = false;
-            return;
-        }
-        let macro_item = KbMacro {
-            index,
-            name: Some(format!("Macro {}", index + 1)),
-            events: Vec::new(),
-        };
-        self.macros.push(macro_item);
-        self.macros.sort_by_key(|m| m.index);
-        self.selected_macro = self.macros.iter().position(|m| m.index == index);
-        self.macro_dirty = true;
-        self.status = format!("Macro {index} creata: aggiungi tasti o attese.");
-        self.status_ok = true;
-    }
-
-    pub fn macro_key_usage(&self, entry_id: &str) -> Option<u16> {
-        let entry = self.snapshot.key_entry(entry_id)?;
-        if entry.action.get("kind").and_then(Value::as_str) != Some("keyboard") {
-            return None;
-        }
-        entry
-            .action
-            .get("usage")
-            .and_then(Value::as_u64)
-            .map(|u| u as u16)
-            .filter(|u| *u != 0)
-    }
-
-    pub fn add_macro_key(&mut self) {
-        let Some(usage) = self.macro_key_usage(&self.macro_key_id.clone()) else {
-            self.status = "Scegli un tasto da aggiungere alla macro.".into();
-            self.status_ok = false;
-            return;
-        };
-        let Some(pos) = self.selected_macro else {
-            self.status = "Scegli o crea una macro.".into();
-            self.status_ok = false;
-            return;
-        };
-        if let Some(macro_item) = self.macros.get_mut(pos) {
-            macro_item.events.push(json!({ "type": "key", "usage": usage, "down": true }));
-            macro_item.events.push(json!({ "type": "key", "usage": usage, "down": false }));
-            self.macro_dirty = true;
-            self.status = "Tasto aggiunto alla macro.".into();
-            self.status_ok = true;
-        }
-    }
-
-    pub fn add_macro_delay(&mut self) {
-        let Some(pos) = self.selected_macro else {
-            self.status = "Scegli o crea una macro.".into();
-            self.status_ok = false;
-            return;
-        };
-        let (min, max) = self
-            .snapshot
-            .macro_limits
-            .as_ref()
-            .map(|l| (l.min_delay_ms.max(1), l.max_delay_ms.max(l.min_delay_ms.max(1))))
-            .unwrap_or((1, 10000));
-        let ms = self.macro_delay_ms.clamp(min, max);
-        if let Some(macro_item) = self.macros.get_mut(pos) {
-            macro_item.events.push(json!({ "type": "delay", "ms": ms }));
-            self.macro_dirty = true;
-            self.status = format!("Attesa di {ms} ms aggiunta.");
-            self.status_ok = true;
-        }
-    }
-
-    pub fn remove_macro_event(&mut self, event: usize) {
-        let Some(pos) = self.selected_macro else {
-            return;
-        };
-        if let Some(macro_item) = self.macros.get_mut(pos) {
-            if event < macro_item.events.len() {
-                macro_item.events.remove(event);
-                self.macro_dirty = true;
-            }
-        }
-    }
-
-    pub fn remove_selected_macro(&mut self) {
-        let Some(pos) = self.selected_macro else {
-            return;
-        };
-        if pos < self.macros.len() {
-            let removed = self.macros.remove(pos);
-            self.selected_macro = if self.macros.is_empty() {
-                None
-            } else {
-                Some(pos.min(self.macros.len() - 1))
-            };
-            self.macro_dirty = true;
-            self.status = format!("Macro {} eliminata: premi Applica.", removed.index);
-            self.status_ok = true;
-        }
-    }
-
-}
-
-fn default_rgb(snapshot: &crate::keyboard::KbSnapshot) -> Option<KbRgb> {
-    let catalog = snapshot.rgb_catalog.as_ref()?;
-    if !snapshot.supports("rgb") {
-        return None;
-    }
-    let effect = catalog
-        .effects
-        .first()
-        .map(|e| e.id)
-        .or(catalog.custom_effect)
-        .unwrap_or(1);
-    let (bmin, bmax) = catalog.brightness_range();
-    let (smin, smax) = catalog.speed_range();
-    let direction = catalog
-        .effect(effect)
-        .and_then(|e| e.controls.direction.first().cloned())
-        .unwrap_or_else(|| "left".into());
-    Some(KbRgb {
-        effect,
-        color: crate::keyboard::KbColor { r: 255, g: 255, b: 255 },
-        colorful: false,
-        color2: None,
-        brightness: ((bmin + bmax) / 2).max(bmin),
-        speed: ((smin + smax) / 2).max(smin),
-        direction,
-    })
+    Cuffie,
+    Luci,
 }
 
 pub enum DevCmd {
@@ -407,6 +63,12 @@ pub enum DevCmd {
         hyst_r: i32,
     },
     ReadPolling,
+    SetSetting {
+        key: String,
+        id: String,
+        value: Value,
+    },
+    ReadSettings,
     Battery,
     Shutdown,
 }
@@ -415,7 +77,7 @@ pub enum DevEvent {
     Status {
         connected: bool,
         product: String,
-        info: Option<DeviceInfo>,
+        info: Option<Box<DeviceInfo>>,
     },
     Battery {
         level: u8,
@@ -435,6 +97,11 @@ pub enum DevEvent {
     FinalmouseApplied(FinalmouseTmr),
     MagneticFailed(String),
     Diagnostics(Vec<String>),
+    /// Esito di `SetSetting`/`ReadSettings` con lo stato riletto dal mouse.
+    Settings {
+        info: Option<Box<DeviceInfo>>,
+        error: Option<String>,
+    },
     Candidates(Vec<MouseCard>),
 }
 
@@ -510,10 +177,7 @@ impl ButtonEdit {
                     .map(|key| key.trim().to_lowercase())
                     .filter(|key| !key.is_empty())
                     .collect();
-                let known = keys
-                    .iter()
-                    .any(|key| crate::input::vk_for(key).is_some());
-                if keys.is_empty() || !known {
+                if !crate::input::combo_is_valid(&keys) {
                     None
                 } else {
                     Some(json!({
@@ -549,13 +213,15 @@ pub struct App {
     pub(crate) toast: Option<(String, Instant)>,
     pub(crate) view: ViewMode,
 
-    kb: KeyboardWorker,
+    pub(crate) kb: KeyboardWorker,
     pub(crate) mouse_cards: Vec<MouseCard>,
     pub(crate) kb_cards: Vec<KbCard>,
     pub(crate) kb_scanning: bool,
     pub(crate) kb_connecting: Option<String>,
     pub(crate) kb_ui: Option<KbUi>,
     pub(crate) kb_error: Option<String>,
+    pub(crate) cuffie: crate::views::cuffie::CuffieUi,
+    pub(crate) luci: crate::views::luci::LuciUi,
 
     dev_tx: Sender<DevCmd>,
     dev_rx: Receiver<DevEvent>,
@@ -590,6 +256,12 @@ pub struct App {
     pub(crate) finalmouse: Option<FinalmouseTmr>,
     pub(crate) magnetic_status: String,
     pub(crate) magnetic_status_ok: bool,
+    /// Impostazioni generiche dichiarate dal driver del mouse.
+    pub(crate) mouse_settings: Vec<Impostazione>,
+    pub(crate) mouse_bozze: Bozze,
+    /// Richieste di impostazioni non ancora concluse dal worker.
+    pub(crate) mouse_writes: u32,
+    pub(crate) mouse_settings_error: Option<String>,
     /// Ultimi valori confermati dal mouse (None = mai letti).
     pub(crate) device_dpi: Option<i32>,
     pub(crate) device_polling: Option<i32>,
@@ -616,8 +288,8 @@ pub struct App {
 
     mappings: Arc<RwLock<Value>>,
     hook: HookHandle,
-    /// Icona nell'area di notifica attiva.
-    tray_active: bool,
+    /// Icona nell'area di notifica, se il desktop la supporta.
+    tray: Option<crate::tray::TrayHandle>,
 
     pub(crate) battery: Option<(u8, u8, bool)>,
     pub(crate) notify_enabled: bool,
@@ -639,16 +311,13 @@ impl App {
         ui_theme::install_fonts(&cc.egui_ctx);
         let mut app = Self::build_state(settings);
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
-        app.tray_active = crate::tray::start(
-            cc.egui_ctx.clone(),
-            app.tx.clone(),
-            crate::build_icon(),
-        );
+        app.tray = crate::tray::start(cc.egui_ctx.clone(), app.tx.clone(), crate::build_icon());
         crate::updater::spawn_check(app.updater_tx.clone());
         app
     }
 
     pub(crate) fn build_state(settings: Settings) -> Self {
+        let luci = crate::views::luci::LuciUi::new(settings.path().with_file_name("luci.json"));
         let profiles = settings.profile_names();
         let active_profile = settings.active_profile_name();
         let profile = settings.profile(&active_profile);
@@ -671,10 +340,10 @@ impl App {
 
         let mappings = Arc::new(RwLock::new(Value::Object(remap.clone())));
         let hotkeys = [
-            function_key_vk(&settings.hotkey("autoclicker_toggle", "F6")),
-            function_key_vk(&settings.hotkey("switch_profile", "F7")),
-            function_key_vk(&settings.hotkey("macro_record_toggle", "F9")),
-            function_key_vk(&settings.hotkey("macro_play_toggle", "F10")),
+            function_key_code(&settings.hotkey("autoclicker_toggle", "F6")),
+            function_key_code(&settings.hotkey("switch_profile", "F7")),
+            function_key_code(&settings.hotkey("macro_record_toggle", "F9")),
+            function_key_code(&settings.hotkey("macro_play_toggle", "F10")),
         ];
         let hook = start_hook(mappings.clone(), tx.clone(), hotkeys);
 
@@ -683,7 +352,7 @@ impl App {
         let _ = dev_tx.send(DevCmd::ListCandidates);
         let _ = dev_tx.send(DevCmd::Connect);
         let kb = KeyboardWorker::start(om_runtime.clone());
-        kb.scan();
+        kb.send(KbCmd::Scan);
 
         App {
             settings,
@@ -698,6 +367,8 @@ impl App {
             kb_connecting: None,
             kb_ui: None,
             kb_error: None,
+            cuffie: crate::views::cuffie::CuffieUi::new(),
+            luci,
 
             dev_tx,
             dev_rx,
@@ -730,6 +401,10 @@ impl App {
             finalmouse: None,
             magnetic_status: "In lettura".into(),
             magnetic_status_ok: true,
+            mouse_settings: Vec::new(),
+            mouse_bozze: Bozze::new(),
+            mouse_writes: 0,
+            mouse_settings_error: None,
             device_dpi: None,
             device_polling: None,
             active_profile,
@@ -759,7 +434,7 @@ impl App {
 
             mappings,
             hook,
-            tray_active: false,
+            tray: None,
 
             battery: None,
             notify_enabled,
@@ -870,6 +545,7 @@ impl App {
                         self.finalmouse = None;
                         self.magnetic_status = "Non connesso".into();
                         self.magnetic_status_ok = false;
+                        self.clear_mouse_settings();
                         if self.page == Page::Magnetic {
                             self.page = Page::Dpi;
                         }
@@ -955,97 +631,18 @@ impl App {
                     self.magnetic_status = message;
                     self.magnetic_status_ok = false;
                 }
-                DevEvent::Diagnostics(_lines) => {}
+                DevEvent::Diagnostics(lines) => {
+                    for line in lines {
+                        eprintln!("[Dispositivo] {line}");
+                    }
+                }
+                DevEvent::Settings { info, error } => self.apply_settings(info, error),
                 DevEvent::Candidates(cards) => {
                     self.mouse_cards = cards;
                 }
             }
         }
-        self.drain_keyboard_events();
-    }
-
-    /// Eventi del worker tastiere OpenKey.
-    fn drain_keyboard_events(&mut self) {
-        while let Some(event) = self.kb.try_recv() {
-            match event {
-                KbEvent::Scanned(cards) => {
-                    self.kb_cards = cards;
-                    self.kb_scanning = false;
-                }
-                KbEvent::ScanFailed(error) => {
-                    self.kb_scanning = false;
-                    self.kb_error = Some(error);
-                }
-                KbEvent::Connected(snapshot) => {
-                    self.kb_connecting = None;
-                    self.kb_error = None;
-                    self.kb_ui = Some(KbUi::new(*snapshot));
-                    self.view = ViewMode::Keyboard;
-                }
-                KbEvent::ConnectFailed(error) => {
-                    self.kb_connecting = None;
-                    self.kb_error = Some(error.clone());
-                    self.toast = Some((format!("Tastiera: {error}"), Instant::now()));
-                }
-                KbEvent::Written { action, value } => {
-                    if let Some(ui) = self.kb_ui.as_mut() {
-                        ui.writing = false;
-                        ui.status_ok = true;
-                        match action.as_str() {
-                            "setKeymap" => {
-                                ui.mark_keymap_applied();
-                                ui.status = "Tasti applicati alla tastiera.".into();
-                            }
-                            "setMacros" => {
-                                ui.macro_dirty = false;
-                                ui.status = "Macro applicate alla tastiera.".into();
-                                self.toast = Some(("Macro salvate".into(), Instant::now()));
-                            }
-                            "setRgb" => {
-                                ui.rgb_dirty = false;
-                                ui.status = "Illuminazione applicata.".into();
-                            }
-                            "setPolling" => {
-                                if let Some(hz) = ui.polling_draft {
-                                    ui.snapshot.polling = Some(hz);
-                                }
-                                ui.status = "Frequenza di polling applicata.".into();
-                            }
-                            "battery" => {
-                                let battery = value.get("battery").and_then(|b| {
-                                    if b.is_object() {
-                                        serde_json::from_value::<crate::keyboard::KbBattery>(b.clone()).ok()
-                                    } else {
-                                        None
-                                    }
-                                });
-                                ui.snapshot.battery = battery;
-                                ui.snapshot.battery_error = None;
-                                ui.status = "Batteria aggiornata.".into();
-                            }
-                            "polling" => {
-                                let hz = value.get("polling").and_then(Value::as_u64).map(|v| v as u32);
-                                ui.snapshot.polling = hz;
-                                ui.polling_draft = hz;
-                                ui.snapshot.polling_error = None;
-                                ui.status = "Polling aggiornato.".into();
-                            }
-                            _ => {
-                                ui.status = "Applicato.".into();
-                            }
-                        }
-                    }
-                }
-                KbEvent::WriteFailed(error) => {
-                    if let Some(ui) = self.kb_ui.as_mut() {
-                        ui.writing = false;
-                        ui.status = format!("Modifica non riuscita: {error}");
-                        ui.status_ok = false;
-                    }
-                    self.toast = Some((format!("Tastiera: {error}"), Instant::now()));
-                }
-            }
-        }
+        self.kb_events();
     }
 
     /// Copia nel modello UI i dati letti dal driver OpenMouse.
@@ -1091,6 +688,10 @@ impl App {
         }
         self.analog = info.analog.clone();
         self.finalmouse = info.finalmouse.clone();
+        self.mouse_settings = info.settings.clone();
+        if self.page == Page::Avanzate && !self.has_advanced() {
+            self.page = Page::Dpi;
+        }
         if self.analog.is_some() || self.finalmouse.is_some() {
             self.magnetic_status = "Valori letti dal mouse".into();
             self.magnetic_status_ok = true;
@@ -1100,6 +701,89 @@ impl App {
             if self.page == Page::Magnetic {
                 self.page = Page::Dpi;
             }
+        }
+    }
+
+    /// Il mouse collegato dichiara impostazioni fuori dalla pagina Illuminazione.
+    pub(crate) fn has_advanced(&self) -> bool {
+        self.mouse_settings
+            .iter()
+            .any(|voce| voce.group != "Illuminazione")
+    }
+
+    fn clear_mouse_settings(&mut self) {
+        self.mouse_settings.clear();
+        self.mouse_bozze.clear();
+        self.mouse_settings_error = None;
+        if self.page == Page::Avanzate {
+            self.page = Page::Dpi;
+        }
+    }
+
+    pub(crate) fn write_mouse_setting(&mut self, id: String, value: Value) {
+        if !self.device_connected {
+            return;
+        }
+        self.mouse_writes += 1;
+        self.mouse_settings_error = None;
+        let key = self.device_key.clone();
+        let _ = self.dev_tx.send(DevCmd::SetSetting { key, id, value });
+    }
+
+    pub(crate) fn read_mouse_settings(&mut self) {
+        if self.device_connected {
+            self.mouse_writes += 1;
+            let _ = self.dev_tx.send(DevCmd::ReadSettings);
+        }
+    }
+
+    pub(crate) fn apply_settings(&mut self, info: Option<Box<DeviceInfo>>, error: Option<String>) {
+        self.mouse_writes = self.mouse_writes.saturating_sub(1);
+        if let Some(info) = info.filter(|info| self.device_connected && info.key == self.device_key) {
+            // Un DPI appena scelto e non ancora inviato non va sovrascritto.
+            let pending = self.pending_dpi;
+            let dpi = self.device_dpi;
+            self.apply_device_info(&info);
+            if let Some((value, _)) = pending {
+                self.dpi = value;
+                self.pending_dpi = pending;
+            } else if info.dpi > 0 && dpi != Some(info.dpi) {
+                self.settings.update_active_profile("dpi", json!(info.dpi));
+            }
+        }
+        if let Some(message) = error {
+            self.toast = Some((format!("Mouse: {message}"), Instant::now()));
+            self.mouse_settings_error = Some(message);
+        }
+    }
+
+    /// Periferiche con luci pilotate dall'app (non da OpenRGB).
+    pub(crate) fn luci_esterne(&self) -> Vec<LuceEsterna> {
+        let mut esterne = Vec::new();
+        let impostazioni: Vec<Impostazione> = self
+            .mouse_settings
+            .iter()
+            .filter(|voce| voce.group == "Illuminazione")
+            .cloned()
+            .collect();
+        if self.device_connected && !impostazioni.is_empty() {
+            esterne.push(LuceEsterna {
+                chiave: "mouse".into(),
+                nome: self.short_name(),
+                impostazioni,
+            });
+        }
+        esterne.extend(self.kb_ui.as_ref().and_then(KbUi::external_light));
+        esterne
+    }
+
+    /// Inoltra una modifica chiesta dalla pagina Illuminazione al suo worker.
+    pub(crate) fn applica_luce(&mut self, chiave: &str, id: String, value: Value) {
+        if chiave == "mouse" {
+            self.write_mouse_setting(id, value);
+        } else if let Some(kb) = self.kb_ui.as_mut().filter(|_| chiave == "tastiera") {
+            kb.set_external_light(&id, &value);
+            self.kb_flush();
         }
     }
 
@@ -1180,20 +864,16 @@ impl App {
         self.kb_error = None;
         self.kb_connecting = None;
         self.kb_scanning = true;
-        self.kb.scan();
+        self.kb.send(KbCmd::Scan);
         let _ = self.dev_tx.send(DevCmd::ListCandidates);
     }
 
     /// Apre la pagina del mouse indicato nella scheda del selettore.
     pub(crate) fn pick_mouse(&mut self, key: &str) {
-        if let Some(ui) = self.kb_ui.as_ref() {
-            if ui.snapshot.key != key {
-                self.kb.disconnect(&ui.snapshot.key.clone());
-            }
-        }
         self.page = Page::Dpi;
         self.view = ViewMode::Mouse;
         if key != self.device_key {
+            self.clear_mouse_settings();
             self.device_connecting = true;
             self.polling_status = "Connessione in corso".into();
             self.polling_status_ok = true;
@@ -1206,27 +886,18 @@ impl App {
         if self.kb_connecting.is_some() {
             return;
         }
-        if let Some(ui) = self.kb_ui.as_ref() {
-            if ui.snapshot.key != key {
-                self.kb.disconnect(&ui.snapshot.key.clone());
+        if let Some(kb) = self.kb_ui.as_ref() {
+            // Già collegata: si torna alle pagine, senza perdere le bozze.
+            if kb.snapshot.key == key {
+                self.view = ViewMode::Keyboard;
+                return;
             }
+            self.kb.send(KbCmd::Disconnect(kb.snapshot.key.clone()));
+            self.kb_ui = None;
         }
         self.kb_error = None;
         self.kb_connecting = Some(key.to_string());
-        self.kb.connect(key);
-    }
-
-    /// Invia una modifica al driver della tastiera connessa.
-    pub(crate) fn kb_write(&mut self, action: &str, value: Value) {
-        let Some(key) = self.kb_ui.as_ref().map(|ui| ui.snapshot.key.clone()) else {
-            return;
-        };
-        if let Some(ui) = self.kb_ui.as_mut() {
-            ui.writing = true;
-            ui.status_ok = true;
-            ui.status = "Invio alla tastiera...".into();
-        }
-        self.kb.write(&key, action, value);
+        self.kb.send(KbCmd::Connect(key.to_string()));
     }
 
     /// Rilegge lo stato dal mouse: ogni 2 s con la finestra attiva, ogni 30 s
@@ -1280,7 +951,7 @@ impl App {
                 }
                 AppEvent::InputBlocked => {
                     self.toast = Some((
-                        "Windows ha bloccato i tasti inviati. Avvia l'app come amministratore.".into(),
+                        crate::input::BLOCKED_MESSAGE.into(),
                         Instant::now(),
                     ));
                 }
@@ -1456,9 +1127,21 @@ impl App {
             self.ac_running = false;
         } else {
             self.save_autoclicker_config();
-            self.autoclicker.start();
-            self.ac_running = true;
+            if !self.ensure_input_ready() {
+                return;
+            }
+            self.ac_running = self.autoclicker.start();
         }
+    }
+
+    /// Controlla che l'iniezione sia disponibile prima di avviare clic
+    /// automatico o macro, con un avviso chiaro se manca.
+    fn ensure_input_ready(&mut self) -> bool {
+        if crate::input::ensure_devices().is_ok() {
+            return true;
+        }
+        self.toast = Some((crate::input::UNAVAILABLE_MESSAGE.into(), Instant::now()));
+        false
     }
 
     fn refresh_ac_state(&mut self) {
@@ -1499,6 +1182,9 @@ impl App {
             self.toast = Some(("Nessuna sequenza di azioni da riprodurre.".into(), Instant::now()));
             return;
         }
+        if !self.ensure_input_ready() {
+            return;
+        }
         let loops = if self.infinite { -1 } else { self.loops.max(1) };
         if self.player.play(self.steps.clone(), loops) {
             self.playing = true;
@@ -1510,7 +1196,7 @@ impl App {
             return;
         };
         let (steps, loops) = macro_contents(Some(macro_data));
-        if steps.is_empty() {
+        if steps.is_empty() || !self.ensure_input_ready() {
             return;
         }
         if self.player.play(steps, if loops <= 0 { -1 } else { loops }) {
@@ -1677,29 +1363,47 @@ impl App {
         self.player.stop();
         self.recorder = None;
         self.hook.stop();
-        self.kb.shutdown();
+        self.kb.send(KbCmd::Shutdown);
+        self.cuffie.chiudi();
+        self.luci.chiudi();
         let _ = self.dev_tx.send(DevCmd::Shutdown);
     }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Senza area di notifica la X chiude l'app: prima si chiede delle bozze
+        // della tastiera.
+        let hides = self.tray.is_some() && crate::tray::can_hide_window();
+        if !hides && ctx.input(|i| i.viewport().close_requested()) {
+            if let Some(kb) = self.kb_ui.as_mut().filter(|kb| !kb.unsaved().is_empty()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                kb.leaving = Some(Leave::Quit);
+                self.view = ViewMode::Keyboard;
+            }
+        }
         // La X non chiude: manda l'app nell'area di notifica. Il menu
-        // dell'icona ha la voce "Chiudi", che termina il processo.
-        if self.tray_active && ctx.input(|i| i.viewport().close_requested()) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            crate::tray::hide_window();
+        // dell'icona ha la voce "Chiudi", che termina il processo. Dove la
+        // finestra non si può ripristinare (Wayland nativo) la X chiude l'app.
+        if let Some(tray) = &self.tray {
+            if crate::tray::can_hide_window() && ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                tray.hide_window(ctx);
+            }
         }
 
         self.drain_device_events();
         self.drain_update_events();
         self.drain_app_events();
+        let audio_attivo = self.cuffie.aggiorna();
+        let luci_attive = self.luci.aggiorna();
         self.tick_status(ctx);
         self.tick_pending_dpi();
         self.refresh_ac_state();
         self.shortcuts(ctx);
 
         crate::ui::shell::draw(self, ctx);
+        self.kb_flush();
         self.modals_ui(ctx);
         if self.modal.is_none() {
             if let Some(info) = self.pending_update.take() {
@@ -1714,11 +1418,14 @@ impl eframe::App for App {
         // Un risveglio al secondo riceve gli eventi del worker hardware e la
         // batteria; piu' frequente solo quando c'e' qualcosa da mostrare.
         let busy = self.toast.is_some()
+            || audio_attivo
+            || luci_attive
             || self.device_connecting
             || self.pending_dpi.is_some()
             || self.kb_scanning
+            || self.mouse_writes > 0
             || self.kb_connecting.is_some()
-            || self.kb_ui.as_ref().is_some_and(|ui| ui.writing)
+            || self.kb_ui.as_ref().is_some_and(|ui| ui.busy())
             || matches!(self.modal, Some(Modal::Update(_)));
         ctx.request_repaint_after(Duration::from_millis(if busy { 250 } else { 1000 }));
     }
@@ -1812,7 +1519,11 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
         let _ = tx.send(DevEvent::Status {
             connected,
             product: device.product_name.clone(),
-            info: if connected { device.info.clone() } else { None },
+            info: if connected {
+                device.info.clone().map(Box::new)
+            } else {
+                None
+            },
         });
         let _ = tx.send(DevEvent::Diagnostics(device.last_scan.clone()));
     };
@@ -1978,6 +1689,21 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                     }
                 }
             }
+            DevCmd::SetSetting { key, id, value } => {
+                let result = if device.key() == Some(key.as_str()) {
+                    device.set_setting(&id, &value)
+                } else {
+                    Err(crate::device::DeviceError::NotConnected)
+                };
+                // Si rilegge anche dopo un errore: la UI torna ai valori veri.
+                let _ = tx.send(settings_event(
+                    &mut device,
+                    result.map_err(|e| format!("Modifica non riuscita: {e}")),
+                ));
+            }
+            DevCmd::ReadSettings => {
+                let _ = tx.send(settings_event(&mut device, Ok(())));
+            }
             DevCmd::Battery => {
                 if !device.is_connected {
                     let _ = device.connect();
@@ -2008,9 +1734,39 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
     }
 }
 
+fn settings_event(device: &mut Device, written: Result<(), String>) -> DevEvent {
+    let (info, read_error) = match device.rileggi() {
+        Ok(info) => (Some(Box::new(info)), None),
+        Err(e) => (None, Some(format!("Lettura non riuscita: {e}"))),
+    };
+    DevEvent::Settings {
+        info,
+        error: written.err().or(read_error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn shortcut_requires_every_key_to_be_valid() {
+        let mut edit = ButtonEdit {
+            button_id: "button_x1".into(),
+            kind: 2,
+            target: 0,
+            keys: "ctrl+c".into(),
+            interval: 40,
+            macro_name: String::new(),
+            error: None,
+        };
+        assert!(edit.to_config().is_some());
+        edit.keys = "ctrl+nonvalido".into();
+        assert!(edit.to_config().is_none());
+        edit.keys = " + ".into();
+        assert!(edit.to_config().is_none());
+    }
 
     #[test]
     fn renders_all_pages_without_panicking() {

@@ -453,6 +453,56 @@ fn capture(app: &mut App, width: f32, height: f32, drawer: bool) -> (usize, usiz
     result.expect("almeno un frame")
 }
 
+/// Screenshot di una pagina qualsiasi; `scorri` sposta in basso il contenuto
+/// con la rotella, posta al centro della finestra.
+pub(crate) fn scatta(
+    (width, height): (f32, f32),
+    scorri: f32,
+    path: &Path,
+    mut disegna: impl FnMut(&egui::Context),
+) {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    theme::apply_industrial_theme(&ctx, &theme::Theme::resolved());
+    let mut textures: HashMap<TextureId, Texture> = HashMap::new();
+    let mut last = None;
+    for frame in 0..40 {
+        let mut input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
+            time: Some(frame as f64 * 0.1),
+            ..Default::default()
+        };
+        if frame == 2 && scorri > 0.0 {
+            input.events = vec![
+                egui::Event::PointerMoved(Pos2::new(width * 0.6, height * 0.5)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -scorri),
+                    modifiers: Default::default(),
+                },
+            ];
+        }
+        if frame == 3 {
+            input.events = vec![egui::Event::PointerGone];
+        }
+        let output = ctx.run(input, &mut disegna);
+        for (id, delta) in &output.textures_delta.set {
+            apply_texture(&mut textures, *id, delta);
+        }
+        for id in &output.textures_delta.free {
+            textures.remove(id);
+        }
+        last = Some((output.shapes, output.pixels_per_point));
+    }
+    let (shapes, ppp) = last.expect("almeno un frame");
+    let primitives = ctx.tessellate(shapes, ppp);
+    let (w, h, bytes) = rasterize(&primitives, &textures, ppp, width, height);
+    image::RgbaImage::from_raw(w as u32, h as u32, bytes)
+        .expect("frame RGBA")
+        .save(path)
+        .expect("salvataggio PNG");
+}
+
 fn build_app(settings_path: &Path, mouse: &SimMouse, photo: Option<MousePhoto>, page: Page) -> App {
     let mut app = App::build_state(Settings::load(settings_path.to_path_buf()));
     apply_sim(&mut app, mouse, photo);

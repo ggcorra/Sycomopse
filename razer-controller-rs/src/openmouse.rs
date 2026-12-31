@@ -18,119 +18,8 @@ use rquickjs::promise::Promise;
 use rquickjs::{AsyncContext, AsyncRuntime, Ctx, Exception, Function, Object};
 use serde_json::Value;
 
-#[cfg(windows)]
+// Trasporto HID nativo (hidapi) tramite il crate condiviso con OpenMouse.
 use openmouse_hid as core;
-
-/// Trasporto fittizio su Linux/macOS: l'app usa hidapi solo su Windows.
-#[cfg(not(windows))]
-mod core {
-    use serde::Serialize;
-    use std::sync::Arc;
-
-    #[derive(Default)]
-    pub struct HidApiHandle;
-    #[derive(Default)]
-    pub struct HidRegistry;
-
-    #[derive(Clone, Serialize)]
-    pub struct HidInterface {
-        pub key: String,
-        #[serde(rename = "vendorId")]
-        pub vendor_id: u16,
-        #[serde(rename = "productId")]
-        pub product_id: u16,
-        #[serde(rename = "productString")]
-        pub product_string: String,
-        #[serde(rename = "manufacturerString")]
-        pub manufacturer_string: String,
-    }
-
-    #[derive(Clone, Serialize)]
-    pub struct HidInputReportPayload {
-        pub key: String,
-        #[serde(rename = "reportId")]
-        pub report_id: u8,
-        pub data: Vec<u8>,
-    }
-
-    pub type ReportSink = Arc<dyn Fn(HidInputReportPayload) + Send + Sync>;
-
-    pub fn set_idle_backoff(_enabled: bool) {}
-
-    pub fn hid_list_interfaces(
-        _api: &HidApiHandle,
-        _vendor_ids: Vec<u16>,
-    ) -> Result<Vec<HidInterface>, String> {
-        Ok(Vec::new())
-    }
-
-    pub fn hid_prune_disconnected(
-        _registry: &HidRegistry,
-        _queried: &[u16],
-        _present: &[(u16, u16)],
-    ) {
-    }
-
-    fn unavailable<T>() -> Result<T, String> {
-        Err("Comunicazione HID disponibile solo su Windows.".into())
-    }
-
-    pub fn hid_open(
-        _sink: ReportSink,
-        _api: &HidApiHandle,
-        _registry: &HidRegistry,
-        _vendor_id: u16,
-        _product_id: u16,
-        _preferred_usage_page: Option<u16>,
-        _preferred_usage: Option<u16>,
-    ) -> Result<(), String> {
-        unavailable()
-    }
-
-    pub fn hid_close(_registry: &HidRegistry, _vendor_id: u16, _product_id: u16) -> Result<(), String> {
-        unavailable()
-    }
-
-    pub fn hid_send_report(
-        _registry: &HidRegistry,
-        _vendor_id: u16,
-        _product_id: u16,
-        _report_id: u8,
-        _data: Vec<u8>,
-    ) -> Result<(), String> {
-        unavailable()
-    }
-
-    pub fn hid_send_feature_report(
-        _registry: &HidRegistry,
-        _vendor_id: u16,
-        _product_id: u16,
-        _report_id: u8,
-        _data: Vec<u8>,
-    ) -> Result<(), String> {
-        unavailable()
-    }
-
-    pub fn hid_get_feature_report(
-        _registry: &HidRegistry,
-        _vendor_id: u16,
-        _product_id: u16,
-        _report_id: u8,
-        _length: usize,
-    ) -> Result<Vec<u8>, String> {
-        unavailable()
-    }
-
-    pub fn hid_get_input_report(
-        _registry: &HidRegistry,
-        _vendor_id: u16,
-        _product_id: u16,
-        _report_id: u8,
-        _length: usize,
-    ) -> Result<Vec<u8>, String> {
-        unavailable()
-    }
-}
 
 const BUNDLE: &str = include_str!("../openmouse/dist/bundle.js");
 const KEYBOARD_BUNDLE: &str = include_str!("../openkey/dist/bundle.js");
@@ -154,6 +43,17 @@ pub struct MouseRuntime {
 impl MouseRuntime {
     /// Avvia il thread del runtime. Il bundle viene caricato una sola volta.
     pub fn start() -> Self {
+        Self::spawn(None)
+    }
+
+    /// Come `start`, con uno script in più caricato dopo i bundle (nei test:
+    /// le tastiere simulate di OpenKey).
+    #[cfg(test)]
+    pub fn start_with_script(script: String) -> Self {
+        Self::spawn(Some(script))
+    }
+
+    fn spawn(script: Option<String>) -> Self {
         core::set_idle_backoff(true);
         let (tx, rx) = mpsc::unbounded();
         let sink_tx = tx.clone();
@@ -161,7 +61,7 @@ impl MouseRuntime {
             .name("openmouse-js".into())
             .spawn(move || {
                 futures::executor::block_on(async move {
-                    if let Err(error) = run(rx, sink_tx).await {
+                    if let Err(error) = run(rx, sink_tx, script).await {
                         eprintln!("[openmouse] runtime fermato: {error}");
                     }
                 })
@@ -198,18 +98,13 @@ impl MouseRuntime {
 async fn run(
     mut rx: mpsc::UnboundedReceiver<Msg>,
     sink_tx: mpsc::UnboundedSender<Msg>,
+    script: Option<String>,
 ) -> Result<(), String> {
     let rt = AsyncRuntime::new().map_err(|e| e.to_string())?;
     let ctx = AsyncContext::full(&rt).await.map_err(|e| e.to_string())?;
 
-    #[cfg(windows)]
     let api = Arc::new(core::HidApiHandle::default());
-    #[cfg(windows)]
     let registry = Arc::new(core::HidRegistry::default());
-    #[cfg(not(windows))]
-    let api = Arc::new(core::HidApiHandle);
-    #[cfg(not(windows))]
-    let registry = Arc::new(core::HidRegistry);
     let sink: core::ReportSink = Arc::new(move |payload| {
         let _ = sink_tx.unbounded_send(Msg::InputReport(payload));
     });
@@ -217,7 +112,11 @@ async fn run(
     ctx.with(|ctx| {
         install_host(&ctx, api, registry, sink)?;
         ctx.eval::<(), _>(BUNDLE)?;
-        ctx.eval::<(), _>(KEYBOARD_BUNDLE)
+        ctx.eval::<(), _>(KEYBOARD_BUNDLE)?;
+        match script {
+            Some(script) => ctx.eval::<(), _>(script),
+            None => Ok(()),
+        }
     })
     .await
     .map_err(|e| e.to_string())?;

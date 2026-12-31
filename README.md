@@ -1,24 +1,47 @@
 # Mouse Control Center (Rust)
 
 Applicazione desktop per Windows 11 per il controllo dei mouse supportati da
-**OpenMouse** e delle tastiere supportate da **OpenKey**: DPI, frequenza di
-polling, LED, batteria, rimappatura tasti, macro e autoclicker. Mostra la foto
-del modello collegato.
+**OpenMouse**, delle tastiere supportate da **OpenKey**, delle cuffie e
+dell'illuminazione: DPI, frequenza di polling, batteria, rimappatura tasti,
+tasti magnetici, macro, equalizzatore, surround 7.1 e luci. Mostra la foto del
+modello collegato.
 
 All'avvio si sceglie il dispositivo da configurare, in stile Logitech: schede
-per mouse e tastiere, con stato di connessione e batteria. Le cuffie non sono
-in elenco.
+per mouse, tastiere, cuffie e illuminazione, con stato di connessione e batteria.
 
 Scritta in Rust con GUI `egui`/`eframe`; i driver dei mouse vengono dal bundle
 JavaScript di `@openmouse/protocol` e quelli delle tastiere dal bundle di
 OpenKey, eseguiti in QuickJS, con trasporto HID tramite `openmouse-hid`
-(hidapi). L'input nativo usa Win32.
+(hidapi). L'input nativo usa Win32 su Windows ed evdev/uinput su Linux.
 
-> **Versione Linux:** la cartella [`Linux/`](Linux/README.md) contiene la versione
-> per Linux (X11 e Wayland) con HID OpenMouse, rimappatura tasti evdev/uinput,
-> macro e script di installazione.
+> **Versione Linux:** i sorgenti sono gli stessi (`razer-controller-rs/`), con
+> le parti specifiche di sistema nei moduli `windows.rs`/`linux.rs`. La cartella
+> [`Linux/`](Linux/README.md) contiene solo il pacchetto: script di
+> installazione, voce di menu, icona e regola udev.
 
 Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenco mouse).
+
+## Novità (2.5.0)
+
+> Le funzioni nuove per tastiere, cuffie e luci sono **sperimentali**: provate
+> con simulazioni, non ancora su dispositivi reali.
+
+- **Tastiere**: rimappatura su tutti i livelli, tasti magnetici (attuazione,
+  rapid trigger), SOCD, DKS e tap/hold, macro, luci per tasto, impostazioni del
+  firmware e backup. Ogni modello mostra solo ciò che il suo driver permette.
+- **Audio e cuffie**: equalizzatore e surround 7.1 virtuale per qualsiasi
+  cuffia; sidetone, riduzione del rumore, spegnimento automatico e altre
+  funzioni per i modelli supportati.
+- **Illuminazione**: colori ed effetti di tutte le periferiche riconosciute da
+  OpenRGB, insieme a mouse, tastiera e cuffie collegati all'app.
+- **Mouse**: pagina **Avanzate** con le impostazioni offerte dal driver.
+
+## Novità (2.4.1)
+
+- **Pacchetto Linux nelle release**: l'aggiornamento automatico su Linux usa la
+  release di GitHub e non si ripete più a ogni avvio.
+- **Macro su Windows**: se si fermano a metà, i tasti premuti vengono rilasciati.
+- **Impostazioni**: copia di backup, usata se `settings.json` è corrotto.
 
 ## Novità (2.4.0)
 
@@ -37,7 +60,7 @@ Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenc
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto mouse-control-center 2.4.0
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.5.0
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -56,29 +79,36 @@ razer-controller-rs/
 │   ├── devices/                # Profili dei modelli di tastiera
 │   ├── js/                     # entry.ts e stub
 │   └── dist/bundle.js          # Bundle generato (incluso nel binario)
+├── crates/
+│   ├── cuffie/                 # Funzioni delle cuffie (da HeadsetControl, GPL-3.0)
+│   ├── audio/                  # Equalizzatore e surround: PipeWire o Equalizer APO
+│   └── luci/                   # Client OpenRGB ed effetti
 ├── vendor/openmouse-hid/       # Trasporto HID di OpenMouse (AGPL-3.0)
 └── src/
     ├── main.rs                 # Avvio dell'app
     ├── app.rs                  # Stato dell'app, worker hardware e finestra
     ├── openmouse.rs            # Runtime QuickJS, comandi HID, foto modelli
     ├── keyboard.rs             # Worker tastiere e comandi OpenKey
-    ├── device.rs               # Connessione e comandi verso mouse e tastiere
+    ├── device.rs               # Connessione e comandi verso i mouse
+    ├── impostazioni.rs         # Pannello generico per le impostazioni dei driver
     ├── protocol.rs             # Vecchi pacchetti Razer e checksum CRC (non usati)
-    ├── hook.rs                 # Hook WH_MOUSE_LL e SendInput
-    ├── input.rs                # Iniezione input
+    ├── hook/                   # Rimappatura: WH_MOUSE_LL (Windows), evdev (Linux)
+    ├── input/                  # Iniezione input: SendInput o uinput
+    ├── tray/                   # Icona nell'area di notifica
     ├── engine.rs               # Autoclicker e riproduzione macro
-    ├── recorder.rs             # Registrazione di macro
+    ├── recorder/               # Registrazione di macro
     ├── events.rs               # Comandi e eventi tra UI e thread del dispositivo
     ├── settings.rs             # Lettura e scrittura di settings.json
     ├── ui/                     # Tema, shell, vetrina del mouse e widget
-    └── views/                  # Pagine e finestre modali, scelta dispositivo, tastiera
+    └── views/                  # Pagine e finestre modali: mouse, tastiera, cuffie, luci
 ```
 
 ---
 
 ## Compilazione
 
-Richiede Windows 11 e Rust stabile. I bundle JS sono gia' inclusi; per
+Richiede Rust stabile su Windows 11 o Linux (per Linux vedi
+[`Linux/README.md`](Linux/README.md)). I bundle JS sono gia' inclusi; per
 rigenerarli dopo modifiche a `openmouse/` o `openkey/` serve Node.js:
 
 ```bash
@@ -138,8 +168,10 @@ cargo build --release
 ```
 
 L'installer esce in `dist\Mouse-Control-Center-Setup.exe`. Il workflow
-`.github/workflows/release.yml` compila e prova l'app su `windows-latest` e
-allega installer e versione portabile alla release.
+`.github/workflows/release.yml` compila e prova l'app su Windows e Linux e
+allega alla release installer, versione portabile e pacchetto Linux. Il tag viene
+dalla versione, che deve essere uguale in `razer-controller-rs/Cargo.toml` e
+`installer/MouseControlCenter.iss`.
 
 In alternativa, per lo sviluppo:
 
@@ -176,8 +208,7 @@ La foto del modello viene risolta con la mappa di OpenMouse
 uso e salvata nella cache locale (`%LOCALAPPDATA%\MouseControlCenter\device-art`).
 Se la foto o la rete non sono disponibili, resta la sagoma generica.
 
-Su Windows il trasporto HID e' `openmouse-hid`; su Linux/macOS l'app parte in
-sola lettura dell'interfaccia senza comunicazione HID.
+Il trasporto HID e' `openmouse-hid` sia su Windows sia su Linux.
 
 Scrittura hardware disponibile: **DPI**, **frequenza di polling** e **tasti
 magnetici** (punto di attuazione, rapid trigger e durezza click per i mouse
@@ -187,9 +218,27 @@ riporta.
 
 ---
 
+## Tastiere, cuffie e luci
+
+- **Tastiere**: le modifiche a tasti, macro e luci restano in bozza finché non
+  premi **Applica alla tastiera**. Prima della prima modifica l'app conserva lo
+  stato originale; dalla pagina **Backup** puoi salvarlo su file e ripristinarlo.
+  Le tastiere VIA senza definizione incorporata richiedono il file JSON del
+  produttore.
+- **Equalizzatore e surround 7.1**: su Windows serve
+  [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), attivato
+  sull'uscita usata; su Linux serve PipeWire 1.0 o successivo. Il surround su
+  Windows richiede un'uscita configurata a 7.1 canali. Dolby Atmos e DTS sono
+  proprietari e non sono inclusi.
+- **Illuminazione**: serve [OpenRGB](https://openrgb.org) in esecuzione con il
+  server attivo. Mouse, tastiera e cuffie collegati all'app funzionano anche
+  senza.
+
+---
+
 ## Salvataggio automatico
 
-Non c'e' un pulsante di conferma. Ogni modifica fa subito due cose:
+Per il mouse non c'e' un pulsante di conferma. Ogni modifica fa subito due cose:
 
 1. **DPI e polling**: vanno al mouse appena cambi il valore.
 2. **Rimappatura, macro e autoclicker**: cambiano subito il comportamento e
@@ -240,6 +289,13 @@ licenza **AGPL-3.0-or-later**.
 Include anche [OpenKey](https://github.com/BakulBd/OpenKey) per le tastiere
 (`openkey/`, commit in `openkey/UPSTREAM_COMMIT.txt`), Copyright OpenKey,
 licenza **MIT** (vedi `openkey/LICENSE`).
+
+Il modulo cuffie (`crates/cuffie`) deriva da
+[HeadsetControl](https://github.com/Sapd/HeadsetControl), licenza
+**GPL-3.0** (vedi `crates/cuffie/LICENSE`). Il modulo luci
+(`crates/luci`) parla con il server di
+[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB), programma separato non
+incluso.
 
 Di conseguenza il progetto e' distribuito con licenza **AGPL-3.0-or-later**:
 vedi [LICENSE](LICENSE).

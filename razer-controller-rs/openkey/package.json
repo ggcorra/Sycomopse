@@ -6,7 +6,9 @@
   "type": "module",
   "description": "Bundle JS dei protocolli tastiere OpenKey eseguito da QuickJS nell'app.",
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "build:sim": "node build.mjs --sim",
+    "test": "node build.mjs --sim && node --test test/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.12"

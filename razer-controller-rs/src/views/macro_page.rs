@@ -233,6 +233,9 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     }
 
     app.capture_moves = capture_moves;
+    if let Some(recorder) = &app.recorder {
+        recorder.set_record_moves(capture_moves);
+    }
     app.infinite = infinite;
     app.loops = loops.max(1);
 
