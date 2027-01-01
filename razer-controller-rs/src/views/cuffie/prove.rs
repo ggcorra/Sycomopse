@@ -2,7 +2,9 @@ use super::worker::{accoda, InfoCuffia};
 use super::*;
 use crate::ui::theme::Theme;
 use cuffie::modello::*;
-use std::collections::VecDeque;
+use eframe::egui::epaint::{ClippedPrimitive, ImageDelta, Primitive};
+use eframe::egui::{ImageData, TextureId};
+use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 /// Cartella temporanea propria di ogni test: mai quella dell'utente.
@@ -314,11 +316,141 @@ fn tutte_le_sezioni_di_ogni_driver_si_disegnano() {
 // Screenshot
 // ---------------------------------------------------------------------------
 
+/// Rasterizza i triangoli di egui (colori premoltiplicati, texture bilineare).
+fn rasterizza(
+    primitive: &[ClippedPrimitive],
+    texture: &HashMap<TextureId, (usize, usize, Vec<[f32; 4]>)>,
+    w: usize,
+    h: usize,
+) -> Vec<u8> {
+    let mut fb = vec![[0.0f32, 0.0, 0.0, 1.0]; w * h];
+    for ritaglio in primitive {
+        let Primitive::Mesh(mesh) = &ritaglio.primitive else {
+            continue;
+        };
+        let Some((tw, th, px)) = texture.get(&mesh.texture_id) else {
+            continue;
+        };
+        let clip = ritaglio.clip_rect;
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|i| mesh.vertices[i as usize]);
+            let lato = |p: Pos2, q: Pos2, x: f32, y: f32| {
+                (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)
+            };
+            let area = lato(a.pos, b.pos, c.pos.x, c.pos.y);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let x0 = a.pos.x.min(b.pos.x).min(c.pos.x).max(clip.min.x).max(0.0) as usize;
+            let y0 = a.pos.y.min(b.pos.y).min(c.pos.y).max(clip.min.y).max(0.0) as usize;
+            let x1 = a.pos.x.max(b.pos.x).max(c.pos.x).min(clip.max.x).ceil() as usize;
+            let y1 = a.pos.y.max(b.pos.y).max(c.pos.y).min(clip.max.y).ceil() as usize;
+            for y in y0..y1.min(h) {
+                for x in x0..x1.min(w) {
+                    let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let p = [
+                        lato(b.pos, c.pos, cx, cy) / area,
+                        lato(c.pos, a.pos, cx, cy) / area,
+                        lato(a.pos, b.pos, cx, cy) / area,
+                    ];
+                    if p.iter().any(|v| *v < -1e-4) {
+                        continue;
+                    }
+                    let misto = |u: f32, v: f32, z: f32| p[0] * u + p[1] * v + p[2] * z;
+                    let tx = misto(a.uv.x, b.uv.x, c.uv.x) * *tw as f32 - 0.5;
+                    let ty = misto(a.uv.y, b.uv.y, c.uv.y) * *th as f32 - 0.5;
+                    let campione = |x: f32, y: f32| {
+                        let x = (x.max(0.0) as usize).min(tw - 1);
+                        let y = (y.max(0.0) as usize).min(th - 1);
+                        px[y * tw + x]
+                    };
+                    let (fx, fy) = (tx - tx.floor(), ty - ty.floor());
+                    let q = [
+                        campione(tx.floor(), ty.floor()),
+                        campione(tx.floor() + 1.0, ty.floor()),
+                        campione(tx.floor(), ty.floor() + 1.0),
+                        campione(tx.floor() + 1.0, ty.floor() + 1.0),
+                    ];
+                    let (ca, cb, cc) = (a.color.to_array(), b.color.to_array(), c.color.to_array());
+                    let src: [f32; 4] = std::array::from_fn(|i| {
+                        let alto = q[0][i] + (q[1][i] - q[0][i]) * fx;
+                        let basso = q[2][i] + (q[3][i] - q[2][i]) * fx;
+                        let colore = misto(ca[i].into(), cb[i].into(), cc[i].into()) / 255.0;
+                        colore * (alto + (basso - alto) * fy)
+                    });
+                    let resto = 1.0 - src[3];
+                    for (d, s) in fb[y * w + x].iter_mut().zip(src) {
+                        *d = (s + *d * resto).clamp(0.0, 1.0);
+                    }
+                }
+            }
+        }
+    }
+    fb.iter()
+        .flat_map(|p| p.map(|c| (c * 255.0 + 0.5) as u8))
+        .collect()
+}
+
+fn aggiorna_texture(
+    texture: &mut HashMap<TextureId, (usize, usize, Vec<[f32; 4]>)>,
+    id: TextureId,
+    delta: &ImageDelta,
+) {
+    let [w, h] = delta.image.size();
+    let px: Vec<[f32; 4]> = match &delta.image {
+        ImageData::Color(i) => i.pixels.clone(),
+        ImageData::Font(f) => f.srgba_pixels(None).collect(),
+    }
+    .iter()
+    .map(|c| c.to_array().map(|v| f32::from(v) / 255.0))
+    .collect();
+    match delta.pos {
+        None => {
+            texture.insert(id, (w, h, px));
+        }
+        Some([ox, oy]) => {
+            if let Some((tw, _, dest)) = texture.get_mut(&id) {
+                for y in 0..h {
+                    let inizio = (oy + y) * *tw + ox;
+                    dest[inizio..inizio + w].copy_from_slice(&px[y * w..(y + 1) * w]);
+                }
+            }
+        }
+    }
+}
+
 /// Disegna la pagina, eventualmente scorsa verso il basso, e salva il PNG.
 fn fotografa(ui: &mut CuffieUi, misura: (f32, f32), scorri: f32, percorso: &std::path::Path) {
-    crate::shots::scatta(misura, scorri, percorso, |ctx| {
-        ui.disegna(ctx);
-    });
+    let ctx = contesto();
+    let (w, h) = misura;
+    let mut texture = HashMap::new();
+    let mut ultima = None;
+    for giro in 0..12 {
+        let mut input = ingresso(w, h);
+        input.time = Some(f64::from(giro) * 0.2);
+        if scorri > 0.0 && giro == 2 {
+            input.events = vec![
+                egui::Event::PointerMoved(Pos2::new(w * 0.95, h * 0.5)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0.0, -scorri),
+                    modifiers: Default::default(),
+                },
+            ];
+        }
+        let out = ctx.run(input, |ctx| {
+            ui.disegna(ctx);
+        });
+        for (id, delta) in &out.textures_delta.set {
+            aggiorna_texture(&mut texture, *id, delta);
+        }
+        ultima = Some(ctx.tessellate(out.shapes, out.pixels_per_point));
+    }
+    let bytes = rasterizza(&ultima.unwrap(), &texture, w as usize, h as usize);
+    image::RgbaImage::from_raw(w as u32, h as u32, bytes)
+        .expect("frame RGBA")
+        .save(percorso)
+        .expect("salvataggio PNG");
 }
 
 #[test]

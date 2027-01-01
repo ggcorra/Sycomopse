@@ -25,8 +25,7 @@ pub(crate) fn panel(app: &mut App, ui: &mut Ui) {
     let mut reset: Option<String> = None;
 
     section(ui, "Mappatura");
-    // Nei test l'hook è spento apposta: l'avviso finirebbe negli screenshot.
-    if !app.hook_running() && !cfg!(test) {
+    if !app.hook_running() {
         let _ = badge::status(ui, "Rimappatura non attiva", Tone::Warning);
         ui.add_space(tokens::SPACE_2);
         if cfg!(target_os = "linux") {
