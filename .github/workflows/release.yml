@@ -122,6 +122,11 @@ jobs:
           body: |
             App per Windows e Linux per il controllo dei mouse supportati da OpenMouse e delle tastiere supportate da OpenKey, di cuffie, audio e illuminazione: DPI, frequenza di polling, LED, batteria, tasti magnetici, rimappatura tasti, macro e autoclicker. Mostra la foto del modello collegato.
 
+            ## Novità della 2.5.1
+            - Ogni periferica compare una volta sola, come mouse o come tastiera; il ricevitore wireless non si vede più
+            - La scelta del dispositivo mostra la foto del modello (mouse, e tastiere Epomaker) invece dell'icona
+            - La ricerca automatica del mouse non prova più i suoi driver sulle tastiere
+
             ## Novità della 2.5.0
             Le funzioni nuove per tastiere, cuffie e luci sono **sperimentali**: provate con simulazioni, non ancora su dispositivi reali.
 

@@ -302,7 +302,7 @@ fn photo_texture(ctx: &egui::Context, photo: &MousePhoto) -> TextureHandle {
 /// Ritaglia il soggetto, lo porta a una risoluzione nitida (Lanczos3) e lo
 /// affina con una leggera maschera di contrasto. I bordi trasparenti restano
 /// puliti perché il ridimensionamento lavora su colori premoltiplicati.
-fn enhanced_photo(photo: &MousePhoto) -> (usize, usize, Vec<u8>) {
+pub(crate) fn enhanced_photo(photo: &MousePhoto) -> (usize, usize, Vec<u8>) {
     let (x0, y0, x1, y1) = photo.crop;
     let x0 = x0.min(photo.width.saturating_sub(1));
     let y0 = y0.min(photo.height.saturating_sub(1));

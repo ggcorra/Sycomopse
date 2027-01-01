@@ -6,6 +6,7 @@ sono eccezioni con un messaggio.
 | Funzione | Argomento | Risposta |
 | --- | --- | --- |
 | `listCandidates` | — | elenco delle interfacce |
+| `classify` | — | `{"vvvv:pppp": {mouse, tastiera, nome}}`: che cos'è davvero ogni dispositivo. Interroga i ricevitori Logitech e usa `__okapi.listDevices` |
 | `connect` | `key` (es. `"1532:00a5"`) | `{key, brand, status, driver, settings}` |
 | `connectBattery` | `key` | come `connect`, **senza** `settings` |
 | `deviceImage` | `["key","nome"]` | `{filename, url, fallbacks}` |

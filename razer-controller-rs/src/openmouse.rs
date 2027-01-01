@@ -561,43 +561,16 @@ pub fn load_photo(
             if !url.starts_with("https://") {
                 continue;
             }
-            let tmp = dir.join(format!("{}.part", candidate.filename));
-            let mut command = std::process::Command::new("curl");
-            command
-                .args([
-                    "-sSfL",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                    "--max-filesize",
-                    "20971520",
-                    "-m",
-                    "25",
-                    "-o",
-                ])
-                .arg(&tmp)
-                .arg("--")
-                .arg(&url)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                // Nessuna finestra di console quando parte curl.
-                command.creation_flags(0x0800_0000);
+            if !scarica(&url, &target) && !target.is_file() {
+                continue;
             }
-            let downloaded = command.status().is_ok_and(|status| status.success());
-            let valid = downloaded
-                && std::fs::metadata(&tmp).is_ok_and(|m| m.len() > 0)
-                && image::ImageReader::open(&tmp)
-                    .ok()
-                    .and_then(|reader| reader.with_guessed_format().ok())
-                    .and_then(|reader| reader.into_dimensions().ok())
-                    .is_some();
-            if !valid || std::fs::rename(&tmp, &target).is_err() {
-                let _ = std::fs::remove_file(&tmp);
+            let valid = image::ImageReader::open(&target)
+                .ok()
+                .and_then(|reader| reader.with_guessed_format().ok())
+                .and_then(|reader| reader.into_dimensions().ok())
+                .is_some();
+            if !valid {
+                let _ = std::fs::remove_file(&target);
                 continue;
             }
         }
@@ -609,6 +582,50 @@ pub fn load_photo(
     None
 }
 
+/// Scarica un file con `curl`, solo HTTPS e fino a 20 MB. Il file compare al
+/// suo posto solo quando è completo.
+pub(crate) fn scarica(url: &str, target: &std::path::Path) -> bool {
+    // Due richieste della stessa foto non scrivono nello stesso file.
+    static NUMERO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let numero = NUMERO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut tmp = target.as_os_str().to_owned();
+    tmp.push(format!(".{}-{numero}.part", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let mut command = std::process::Command::new("curl");
+    command
+        .args([
+            "-sSfL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-filesize",
+            "20971520",
+            "-m",
+            "25",
+            "-o",
+        ])
+        .arg(&tmp)
+        .arg("--")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Nessuna finestra di console quando parte curl.
+        command.creation_flags(0x0800_0000);
+    }
+    let done = command.status().is_ok_and(|status| status.success())
+        && std::fs::metadata(&tmp).is_ok_and(|m| m.len() > 0)
+        && std::fs::rename(&tmp, target).is_ok();
+    if !done {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done
+}
+
 fn safe_filename(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 120
@@ -618,8 +635,18 @@ fn safe_filename(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
-fn read_photo(path: &std::path::Path, filename: &str) -> Option<crate::ui::canvas::MousePhoto> {
-    let image = image::open(path).ok()?.to_rgba8();
+pub(crate) fn read_photo(
+    path: &std::path::Path,
+    filename: &str,
+) -> Option<crate::ui::canvas::MousePhoto> {
+    // Il formato si riconosce dal contenuto: il nome può non dirlo.
+    let image = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?
+        .to_rgba8();
     photo_from_image(image, filename)
 }
 
