@@ -418,6 +418,19 @@ fn rasterize(
     (w_px, h_px, bytes)
 }
 
+/// Ingresso per una finestra grande `size` punti. `SCALA=2` raddoppia i pixel
+/// degli screenshot, per il sito.
+fn finestra(size: Vec2) -> egui::RawInput {
+    let scala = std::env::var("SCALA").ok().and_then(|s| s.parse().ok());
+    let mut input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+        ..Default::default()
+    };
+    let vista = input.viewports.entry(egui::ViewportId::ROOT).or_default();
+    vista.native_pixels_per_point = scala;
+    input
+}
+
 /// Genera i frame dell'app con font e tema reali e li rasterizza.
 fn capture(app: &mut App, width: f32, height: f32, drawer: bool) -> (usize, usize, Vec<u8>) {
     let ctx = egui::Context::default();
@@ -426,13 +439,8 @@ fn capture(app: &mut App, width: f32, height: f32, drawer: bool) -> (usize, usiz
     if drawer {
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("panel_open"), true));
     }
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(
-            Pos2::ZERO,
-            Vec2::new(width, height),
-        )),
-        ..Default::default()
-    };
+    app.view = crate::app::ViewMode::Mouse;
+    let input = finestra(Vec2::new(width, height));
     let mut textures: HashMap<TextureId, Texture> = HashMap::new();
     let mut result = None;
     for _ in 0..3 {
@@ -468,9 +476,8 @@ pub(crate) fn scatta(
     let mut last = None;
     for frame in 0..40 {
         let mut input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
             time: Some(frame as f64 * 0.1),
-            ..Default::default()
+            ..finestra(Vec2::new(width, height))
         };
         if frame == 2 && scorri > 0.0 {
             input.events = vec![
@@ -550,19 +557,27 @@ fn render_simulated_brands() {
         let photo = photos.remove(mouse.id).flatten();
         let mut app = build_app(settings_path, mouse, photo, Page::Dpi);
         let name = format!("{:02}-{}.png", index + 1, mouse.id);
-        save(&mut app, 1600.0, 1000.0, false, &name);
+        save(&mut app, 1280.0, 800.0, false, &name);
     }
 
     // Tasti: elenco e hotspot del modello, compresi i tasti non rimappabili.
     let g502 = sim("logitech-g502-x-plus");
     let g502_photo = crate::openmouse::load_photo(&runtime, &device_key(g502), g502.name);
     let mut app = build_app(settings_path, g502, g502_photo, Page::Remap);
-    save(&mut app, 1600.0, 1000.0, false, "13-logitech-g502-tasti.png");
+    app.remap.insert(
+        "button_x1".into(),
+        serde_json::json!({ "type": "key_combo", "keys": ["ctrl", "c"], "label": "Copia" }),
+    );
+    app.remap.insert(
+        "button_x2".into(),
+        serde_json::json!({ "type": "key_combo", "keys": ["ctrl", "v"], "label": "Incolla" }),
+    );
+    save(&mut app, 1280.0, 800.0, false, "13-logitech-g502-tasti.png");
 
     let razer = sim("razer-viper-v3-pro");
     let razer_photo = crate::openmouse::load_photo(&runtime, &device_key(razer), razer.name);
     let mut app = build_app(settings_path, razer, razer_photo, Page::Remap);
-    save(&mut app, 1600.0, 1000.0, false, "14-razer-tasti.png");
+    save(&mut app, 1280.0, 800.0, false, "14-razer-tasti.png");
 
     // Tasti: modelli con un solo tasto fisico in più, sotto il mouse o sul corpo.
     for (id, file) in [
@@ -576,7 +591,7 @@ fn render_simulated_brands() {
         let mouse = sim(id);
         let photo = crate::openmouse::load_photo(&runtime, &device_key(mouse), mouse.name);
         let mut app = build_app(settings_path, mouse, photo, Page::Remap);
-        save(&mut app, 1600.0, 1000.0, false, file);
+        save(&mut app, 1280.0, 800.0, false, file);
     }
 
     // Batteria e polling sul mouse Razer (foto, carica, identificativi).
@@ -586,7 +601,7 @@ fn render_simulated_brands() {
         razer.name,
     );
     let mut app = build_app(settings_path, razer, razer_photo, Page::Battery);
-    save(&mut app, 1600.0, 1000.0, false, "08-razer-batteria.png");
+    save(&mut app, 1280.0, 800.0, false, "08-razer-batteria.png");
 
     let razer_photo = crate::openmouse::load_photo(
         &runtime,
@@ -607,7 +622,7 @@ fn render_simulated_brands() {
         lamzu.name,
     );
     let mut app = build_app(settings_path, lamzu, lamzu_photo, Page::Polling);
-    save(&mut app, 1600.0, 1000.0, false, "11-lamzu-maya-x-polling.png");
+    save(&mut app, 1280.0, 800.0, false, "11-lamzu-maya-x-polling.png");
 
     // WLMouse in carica, pagina Macro.
     let wlmouse = sim("wlmouse-beast-max");
@@ -617,7 +632,7 @@ fn render_simulated_brands() {
         wlmouse.name,
     );
     let mut app = build_app(settings_path, wlmouse, wlmouse_photo, Page::Macro);
-    save(&mut app, 1600.0, 1000.0, false, "12-wlmouse-macro.png");
+    save(&mut app, 1280.0, 800.0, false, "12-wlmouse-macro.png");
 
     let _ = std::fs::remove_file(settings_path);
     assert!(out_dir.is_dir());
@@ -638,7 +653,7 @@ fn render_magnetic_pages() {
     let runtime = crate::openmouse::MouseRuntime::start();
 
     let save = |app: &mut App, name: &str| {
-        let (w, h, bytes) = capture(app, 1600.0, 1000.0, false);
+        let (w, h, bytes) = capture(app, 1280.0, 800.0, false);
         let path = out_dir.join(name);
         let file = image::RgbaImage::from_raw(w as u32, h as u32, bytes).expect("frame RGBA");
         file.save(&path).expect("salvataggio PNG");
