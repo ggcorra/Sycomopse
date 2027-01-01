@@ -62,12 +62,14 @@ pub struct KbCard {
     pub manufacturer: String,
     pub transport_hint: String,
     pub candidates: Vec<KbCandidate>,
+    pub catalog: Option<KbCatalog>,
 }
 
-impl KbCard {
-    pub fn best_candidate(&self) -> Option<&KbCandidate> {
-        self.candidates.first()
-    }
+/// Modello riconosciuto nel catalogo di OpenKey.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct KbCatalog {
+    pub brand: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

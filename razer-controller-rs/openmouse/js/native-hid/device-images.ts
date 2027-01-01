@@ -171,7 +171,13 @@ const DEVICE_IMAGE_BASE_URL = "https://img.openmouse.app/";
 const LOCAL_OVERRIDES: Readonly<Record<string, string>> = {
   "attackshark-x11.png": "/devices/attackshark-x11.png",
   "keychron-nape-pro.png": "/devices/keychron-nape-pro.png",
-  "logitech-mx-master-4.png": "/devices/logitech-mx-master-4.png",
+  // Foto ufficiali del produttore, dove il CDN non ha il modello o l'ha troppo piccolo.
+  "logitech-mx-master-4.png": "https://resource.logitechg.com/w_1400,c_limit,q_auto,f_png/d_transparent.gif/content/dam/logitech/en/products/mice/mx-master-4/gallery/mx-master-4-graphite-top-angle-gallery-1.png",
+  "logitech-pro-x-superlight.png": "https://resource.logitechg.com/w_1200,c_limit,q_auto,f_png/d_transparent.gif/content/dam/gaming/en/products/pro-x-superlight/pro-x-superlight-black-gallery-6.png",
+  "logitech-pro-x-superlight-2.png": "https://resource.logitechg.com/w_1200,c_limit,q_auto,f_png/d_transparent.gif/content/dam/gaming/en/products/pro-x-superlight-2/new-gallery-assets-2025/pro-x-superlight-2-mice-top-angle-black-gallery-1.png",
+  "logitech-pro-x-superlight-2-dex.png": "https://resource.logitechg.com/w_1200,c_limit,q_auto,f_png/d_transparent.gif/content/dam/gaming/en/products/pro-x-superlight-2-dex/gallery/new-gallery-assets-2025/pro-x-superlight-2-dex-mouse-top-angle-black-gallery-1.png",
+  "logitech-g502-lightspeed.png": "https://resource.logitechg.com/w_1200,c_limit,q_auto,f_png/d_transparent.gif/content/dam/gaming/en/products/g502-lightspeed-gaming-mouse/g502-lightspeed-gallery-1.png",
+  "razer-deathadder-v3-hd.png": "https://medias-p1.phoenix.razer.com/sys-master-phoenix-images-container/h79/haf/9529652674590/deathadder-v3-2-500x500.png",
   "mchose-ace68-v2.png": "/devices/mchose-ace68-v2.png",
   "pulsar-pro-dongle.png": "/devices/pulsar-pro-dongle.png",
 };
@@ -265,7 +271,7 @@ const ART_BOUNDS: Readonly<Record<string, ArtBounds>> = {
   "razer-cobra.webp": { x: 0.31, y: 0.01, w: 0.3883, h: 0.9133, aspect: 1 },
   "razer-deathadder-v2.png": { x: 0.2854, y: 0.051, w: 0.428, h: 0.8967, aspect: 1.0013 },
   "razer-deathadder-v3-hyperspeed.png": { x: 0.2855, y: 0.0729, w: 0.4291, h: 0.8543, aspect: 1.0018 },
-  "razer-deathadder-v3.png": { x: 0.31, y: 0.1367, w: 0.3833, h: 0.7267, aspect: 1 },
+  "razer-deathadder-v3-hd.png": { x: 0.31, y: 0.1367, w: 0.3833, h: 0.7267, aspect: 1 },
   "razer-deathadder-v4-pro.png": { x: 0.2828, y: 0.0905, w: 0.4344, h: 0.819, aspect: 1 },
   "razer-viper-mini.webp": { x: 0.3281, y: 0.1953, w: 0.3584, h: 0.7139, aspect: 1 },
   "razer-viper-v2-pro.png": { x: 0.295, y: 0.1383, w: 0.415, h: 0.7817, aspect: 1 },
@@ -367,13 +373,18 @@ function resolveDeviceImageFilename(key: string | null | undefined, displayName:
   // must use the friendly name read from the mouse itself.
   if (/g502\s*x\s*plus/i.test(displayName)) return "logitech-g502-x-plus.png";
   if (/g502\s*x/i.test(displayName)) return "logitech-g502-x.png";
+  if (/g502\b.*(?:lightspeed|wireless)/i.test(displayName)) return "logitech-g502-lightspeed.png";
   if (/\bg502\b/i.test(displayName)) return "logitech-g502.png";
   if (/\bg703\b/i.test(displayName)) return "logitech-g703.png";
   if (/mx\s*master\s*4/i.test(displayName)) return "logitech-mx-master-4.png";
   if (/\b(?:x\s*3|pro\s*x\s*3)\b.*superstrike/i.test(displayName)) return "logitech-pro-x3-superstrike.png";
   if (/superstrike/i.test(displayName)) return "logitech-pro-x2-superstrike.png";
   if (/\bg305\s*x\b/i.test(displayName)) return "logitech-g305-x-superlight.png";
-  if (/superlight/i.test(displayName)) return "logitech-pro-x-superlight-2c.png";
+  // Forme diverse: la DEX è ergonomica, la prima Superlight ha rotella e piedini propri.
+  if (/superlight\s*2\s*dex/i.test(displayName)) return "logitech-pro-x-superlight-2-dex.png";
+  if (/superlight\s*2\s*c\b/i.test(displayName)) return "logitech-pro-x-superlight-2c.png";
+  if (/superlight\s*2\b/i.test(displayName)) return "logitech-pro-x-superlight-2.png";
+  if (/superlight/i.test(displayName)) return "logitech-pro-x-superlight.png";
   if (/op1we/i.test(displayName)) return "endgame-gear-op1we.png";
   if (/\bop1\b/i.test(displayName)) return "endgame-gear-op1-8k.png";
   if (/\bviper\s*v2\s*pro\b/i.test(displayName)) return "razer-viper-v2-pro.png";
@@ -415,7 +426,7 @@ function resolveDeviceImageFilename(key: string | null | undefined, displayName:
   // existed here - see the webapp's `src/ui/device-images.ts`, which already
   // had this split).
   if (/\bdeathadder\s*v3\s*(?:pro|hyperspeed)\b/i.test(displayName)) return "razer-deathadder-v3-hyperspeed.png";
-  if (/\bdeathadder\s*v3\b/i.test(displayName)) return "razer-deathadder-v3.png";
+  if (/\bdeathadder\s*v3\b/i.test(displayName)) return "razer-deathadder-v3-hd.png";
   if (/\bdeathadder\s*v2\s*x\s*hyperspeed\b/i.test(displayName)) return "razer-deathadder-v2-x-hyperspeed.png";
   if (/\bdeathadder\s*v2\b(?!\s*x\s*hyperspeed\b)/i.test(displayName)) return "razer-deathadder-v2.png";
   if (/\bdeathadder\s*essential\b/i.test(displayName)) return "razer-deathadder-v2.png";

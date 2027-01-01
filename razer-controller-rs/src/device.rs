@@ -6,6 +6,7 @@
 use crate::impostazioni::Impostazione;
 use crate::openmouse::MouseRuntime;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Debug, Clone)]
@@ -125,6 +126,23 @@ pub struct MouseCard {
     pub product_id: u16,
 }
 
+/// Che cos'è davvero un dispositivo collegato (funzione `classify` del bundle).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Natura {
+    pub mouse: bool,
+    pub tastiera: bool,
+    /// Nome del mouse dietro al ricevitore, se ha risposto.
+    pub nome: Option<String>,
+}
+
+pub type Nature = HashMap<String, Natura>;
+
+/// Nome che descrive il ricevitore e non il dispositivo ("USB Receiver").
+pub fn nome_di_ricevitore(nome: &str) -> bool {
+    let nome = nome.to_lowercase();
+    ["receiver", "dongle", "ricevitore"].iter().any(|p| nome.contains(p))
+}
+
 /// Chiamata al bundle OpenMouse; nei test è sostituita da una finta.
 type Chiamata = Box<dyn Fn(&'static str, Option<String>) -> Result<String, String> + Send>;
 
@@ -136,6 +154,7 @@ pub struct Device {
     pub last_scan: Vec<String>,
     pub info: Option<DeviceInfo>,
     chiamata: Chiamata,
+    nature: Nature,
     key: Option<String>,
     brand: String,
 }
@@ -154,6 +173,7 @@ impl Device {
             last_scan: Vec::new(),
             info: None,
             chiamata,
+            nature: Nature::new(),
             key: None,
             brand: String::new(),
         }
@@ -163,7 +183,20 @@ impl Device {
         (self.chiamata)(function, arg).map_err(DeviceError::Comm)
     }
 
-    /// Elenco dei mouse collegati candidati (sola lettura, non apre nulla).
+    /// Distingue mouse, tastiere e ricevitori. Se non riesce restano le
+    /// risposte di prima: un dispositivo sconosciuto si mostra comunque.
+    pub fn classifica(&mut self) -> &Nature {
+        match self
+            .call("classify", None)
+            .and_then(|r| serde_json::from_str(&r).map_err(|e| DeviceError::Comm(e.to_string())))
+        {
+            Ok(nature) => self.nature = nature,
+            Err(e) => eprintln!("[Dispositivo] Riconoscimento non riuscito: {e}"),
+        }
+        &self.nature
+    }
+
+    /// Elenco dei mouse collegati (sola lettura, non apre nulla).
     pub fn list_candidates(&self) -> Result<Vec<MouseCard>, DeviceError> {
         let listed = self.call("listCandidates", None)?;
         let candidates: Vec<Value> = serde_json::from_str(&listed)
@@ -181,9 +214,13 @@ impl Device {
             if key.is_empty() {
                 continue;
             }
-            let product = entry
-                .get("productString")
-                .and_then(Value::as_str)
+            let natura = self.nature.get(&key);
+            if natura.is_some_and(|n| !n.mouse) {
+                continue;
+            }
+            let product = natura
+                .and_then(|n| n.nome.as_deref())
+                .or_else(|| entry.get("productString").and_then(Value::as_str))
                 .unwrap_or("")
                 .trim()
                 .to_string();
@@ -232,6 +269,11 @@ impl Device {
         }
         self.last_scan
             .push(format!("Interfacce compatibili trovate: {}.", candidates.len()));
+        // Nella ricerca automatica non si prova mai un driver mouse su una tastiera.
+        let chiave = |c: &Value| c["info"]["key"].as_str().unwrap_or("").to_string();
+        if selected.is_none() && candidates.iter().any(|c| !self.nature.contains_key(&chiave(c))) {
+            self.classifica();
+        }
 
         let mut errors: Vec<String> = Vec::new();
         for candidate in &candidates {
@@ -250,6 +292,9 @@ impl Device {
                 if key != wanted {
                     continue;
                 }
+            } else if self.nature.get(&key).is_some_and(|n| !n.mouse) {
+                self.last_scan.push(format!("{key}: non è un mouse, saltato."));
+                continue;
             }
             let vendor_id = entry.get("vendorId").and_then(Value::as_u64).unwrap_or(0) as u16;
             let product_id = entry.get("productId").and_then(Value::as_u64).unwrap_or(0) as u16;
@@ -895,8 +940,34 @@ mod tests {
                 *stato.lock().unwrap() = valore;
                 Ok(valore.to_string())
             }
+            "classify" => Ok("{}".into()),
             altro => Err(format!("chiamata inattesa {altro}")),
         }))
+    }
+
+    /// Il caso reale segnalato: mouse Logitech dal ricevitore e tastiera G84 HE
+    /// accettata anche dal driver dei mouse Fantech.
+    #[test]
+    fn la_tastiera_non_e_un_mouse_e_il_ricevitore_ha_il_nome_del_mouse() {
+        let mut device = Device::con_chiamata(Box::new(|funzione, arg| match funzione {
+            "listCandidates" => Ok(json!([
+                {"info": {"key": "3151:502c", "productString": "G84 HE"}, "brands": ["Fantech"]},
+                {"info": {"key": "046d:c54d", "productString": "USB Receiver"}, "brands": ["Logitech"]},
+            ]).to_string()),
+            "classify" => Ok(json!({
+                "3151:502c": {"mouse": false, "tastiera": true, "nome": null},
+                "046d:c54d": {"mouse": true, "tastiera": false, "nome": "PRO X2 SUPERSTRIKE"},
+            }).to_string()),
+            "connect" => {
+                assert_eq!(arg.as_deref(), Some("046d:c54d"), "mai sulla tastiera");
+                Ok(json!({"brand": "Logitech", "status": {"name": "PRO X2 SUPERSTRIKE"}}).to_string())
+            }
+            altro => Err(format!("chiamata inattesa {altro}")),
+        }));
+        device.connect().unwrap();
+        let schede = device.list_candidates().unwrap();
+        assert_eq!(schede.len(), 1);
+        assert_eq!(schede[0].name, "PRO X2 SUPERSTRIKE");
     }
 
     #[test]

@@ -56,6 +56,8 @@ impl InfoCuffia {
 
 #[derive(Debug, PartialEq)]
 pub enum Richiesta {
+    /// Solo l'elenco delle cuffie collegate, senza aprirle.
+    Elenca,
     /// Cerca le cuffie e ne legge tutti i valori leggibili.
     Rileva,
     Leggi(Chiave, Vec<Capacita>),
@@ -85,7 +87,9 @@ pub fn accoda(coda: &mut VecDeque<Richiesta>, nuova: Richiesta) {
     coda.retain(|vecchia| match (vecchia, &nuova) {
         (Scrivi(a, x), Scrivi(b, y)) => a != b || x.capacita() != y.capacita(),
         (Leggi(a, x), Leggi(b, y)) => a != b || x != y,
-        (Applica(_), Applica(_)) | (Rileva, Rileva) | (Audio, Audio) => false,
+        (Applica(_), Applica(_)) | (Rileva | Elenca, Rileva) | (Elenca, Elenca) | (Audio, Audio) => {
+            false
+        }
         _ => true,
     });
     coda.push_back(nuova);
@@ -160,7 +164,7 @@ fn trova(cuffie: &[cuffie::Cuffia], chiave: Chiave) -> Option<&cuffie::Cuffia> {
         .find(|c| (c.driver.vendor_id(), c.product_id) == chiave)
 }
 
-fn rileva(stato: &mut Stato, eventi: &Sender<Evento>) {
+fn elenca(stato: &mut Stato, eventi: &Sender<Evento>) -> Vec<InfoCuffia> {
     let esito = match stato.api.as_mut() {
         Some(api) => api.refresh_devices(),
         None => HidApi::new().map(|api| stato.api = Some(api)),
@@ -175,13 +179,20 @@ fn rileva(stato: &mut Stato, eventi: &Sender<Evento>) {
         .map(|c| InfoCuffia::da(c.driver.as_ref(), c.product_id))
         .collect();
     let _ = eventi.send(Evento::Cuffie(info.clone()));
-    for i in info {
+    info
+}
+
+fn rileva(stato: &mut Stato, eventi: &Sender<Evento>) {
+    for i in elenca(stato, eventi) {
         leggi(stato, i.chiave, &i.leggibili, eventi);
     }
 }
 
 fn esegui(stato: &mut Stato, richiesta: Richiesta, eventi: &Sender<Evento>) {
     match richiesta {
+        Richiesta::Elenca => {
+            elenca(stato, eventi);
+        }
         Richiesta::Rileva => rileva(stato, eventi),
         Richiesta::Leggi(chiave, capacita) => leggi(stato, chiave, &capacita, eventi),
         Richiesta::Scrivi(chiave, comando) => {

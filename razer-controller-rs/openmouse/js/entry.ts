@@ -3,7 +3,7 @@
 // Copyright the OpenMouse Project. License: AGPL-3.0-or-later.
 //
 // Exposes a small JSON-in/JSON-out API to Rust:
-//   listCandidates, connect, connectBattery, deviceImage, write (dpi/pollingRate),
+//   listCandidates, classify, connect, connectBattery, deviceImage, write (dpi/pollingRate),
 //   setSetting (tutto ciò che `connect` elenca in `settings`; vedi ../API.md).
 
 import "./globals";
@@ -12,6 +12,8 @@ import { deviceImageCandidates } from "./native-hid/device-images";
 import * as genericWrite from "./native-hid/write";
 import { deviceCapabilities, dpiBounds } from "./native-hid/write";
 import * as logitechWrite from "./native-hid/logitech-actions";
+import { listHidInterfaces } from "./native-hid/tauri-hid-device";
+import { classifica } from "./natura";
 import { razerSessionScope, syncRazerSessions } from "./razer-session";
 import { buildSettings, dpiLimitsByKey, writeSetting, type Overlay } from "./settings";
 
@@ -71,6 +73,25 @@ async function connect(argsJson: string, batteryOnly: boolean): Promise<string> 
     syncRazerSessions(scopes);
     for (const scope of written.keys()) if (!scopes.has(scope)) written.delete(scope);
     return JSON.stringify(candidates);
+  },
+
+  /** Per ogni dispositivo: è un mouse, una tastiera o un ricevitore di entrambi? */
+  async classify(): Promise<string> {
+    const candidates = await listCandidateInterfaces();
+    const okapi = (globalThis as any).__okapi;
+    let tastiere: string[] = [];
+    try {
+      tastiere = JSON.parse(await okapi.listDevices()).map((d: { key: string }) => d.key);
+    } catch {
+      // Senza il bundle delle tastiere restano solo i mouse.
+    }
+    return JSON.stringify(
+      await classifica(
+        new Map(candidates.map((c) => [c.info.key, c.info])),
+        new Set(tastiere),
+        await listHidInterfaces([]),
+      ),
+    );
   },
 
   /** Product photo candidates for a device, best first. */

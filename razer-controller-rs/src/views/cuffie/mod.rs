@@ -93,18 +93,38 @@ impl CuffieUi {
         }
     }
 
-    /// Dettaglio mostrato nella scheda del selettore.
-    pub fn dettaglio(&self) -> String {
-        match self.cuffie.as_slice() {
-            [] => String::new(),
-            [una] => una.info.nome.clone(),
-            altre => format!("{} cuffie", altre.len()),
-        }
+    /// Cuffie collegate, come (chiave, nome), per la scheda del selettore.
+    pub fn collegate(&self) -> impl Iterator<Item = (worker::Chiave, &str)> {
+        self.cuffie
+            .iter()
+            .map(|s| (s.info.chiave, s.info.nome.as_str()))
+    }
+
+    /// Cerca le cuffie per il selettore; i valori si leggono aprendo la pagina.
+    pub fn elenca(&mut self) {
+        self.carica();
+        self.avvia();
+        self.invia(Richiesta::Elenca);
+    }
+
+    #[cfg(test)]
+    pub fn finta(&mut self, chiave: worker::Chiave) {
+        let driver = cuffie::dispositivi::tutti()
+            .into_iter()
+            .find(|d| d.vendor_id() == chiave.0 && d.product_ids().contains(&chiave.1))
+            .expect("cuffia supportata");
+        let info = worker::InfoCuffia::da(driver.as_ref(), chiave.1);
+        self.cuffie = vec![StatoCuffia::new(info, &[])];
     }
 
     /// Chiamata quando si apre la pagina dal selettore.
     pub fn apri(&mut self) {
         self.carica();
+        self.avvia();
+        self.cerca();
+    }
+
+    fn avvia(&mut self) {
         if self.canali.is_none() {
             match worker::avvia() {
                 Ok(canali) => {
@@ -117,7 +137,6 @@ impl CuffieUi {
                 }
             }
         }
-        self.cerca();
     }
 
     fn carica(&mut self) {

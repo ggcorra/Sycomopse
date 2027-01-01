@@ -21,6 +21,18 @@ OpenKey, eseguiti in QuickJS, con trasporto HID tramite `openmouse-hid`
 
 Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenco mouse).
 
+## Novità (2.5.1)
+
+- **Dispositivi**: ogni periferica compare una volta sola, come mouse o come
+  tastiera. Il ricevitore wireless non si vede più: al suo posto c'è il mouse o
+  la tastiera che collega.
+- **Foto nelle schede**: la scelta del dispositivo mostra la foto del modello
+  (mouse, cuffie e tastiere Epomaker) invece dell'icona. La cuffia collegata
+  compare con il suo nome.
+- **Foto dei mouse** controllate e migliorate: DeathAdder V3, MX Master 4, G502
+  LIGHTSPEED e la famiglia PRO X SUPERLIGHT, ora distinta per forma.
+- La ricerca automatica del mouse non prova più i suoi driver sulle tastiere.
+
 ## Novità (2.5.0)
 
 > Le funzioni nuove per tastiere, cuffie e luci sono **sperimentali**: provate
@@ -60,7 +72,7 @@ Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenc
 
 ```
 razer-controller-rs/
-├── Cargo.toml                  # Pacchetto mouse-control-center 2.5.0
+├── Cargo.toml                  # Pacchetto mouse-control-center 2.5.1
 ├── Cargo.lock
 ├── settings.json               # Profili, rimappatura e macro dell'utente
 ├── installer/
@@ -206,6 +218,11 @@ mouse. Rimappatura tasti, macro e autoclicker restano funzioni software.
 La foto del modello viene risolta con la mappa di OpenMouse
 (`device-images.ts`), scaricata da `https://img.openmouse.app/<file>` al primo
 uso e salvata nella cache locale (`%LOCALAPPDATA%\MouseControlCenter\device-art`).
+Per le tastiere con un nome di modello l'app cerca quel nome nel negozio
+`epomaker.com` e usa la foto del prodotto solo se il nome coincide. Al negozio
+arriva solo il nome del modello.
+Le foto delle cuffie (`src/foto_cuffie.rs`) e di alcuni mouse arrivano dai siti
+di Logitech, SteelSeries, HyperX e Razer.
 Se la foto o la rete non sono disponibili, resta la sagoma generica.
 
 Il trasporto HID e' `openmouse-hid` sia su Windows sia su Linux.

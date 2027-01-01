@@ -1,7 +1,10 @@
 //! Stato dell'applicazione, worker hardware, eventi e layout principale.
 
-use crate::device::{AnalogButton, AnalogTuning, Device, DeviceInfo, FinalmouseTmr, MouseCard};
+use crate::device::{
+    AnalogButton, AnalogTuning, Device, DeviceInfo, FinalmouseTmr, MouseCard, Nature,
+};
 use crate::engine::{AutoClicker, MacroPlayer};
+use crate::foto::Foto;
 use crate::keyboard::{KbCard, KbCmd, KeyboardWorker};
 use crate::openmouse::MouseRuntime;
 use crate::ui::canvas::MousePhoto;
@@ -102,7 +105,7 @@ pub enum DevEvent {
         info: Option<Box<DeviceInfo>>,
         error: Option<String>,
     },
-    Candidates(Vec<MouseCard>),
+    Candidates(Vec<MouseCard>, Nature),
 }
 
 pub struct ButtonEdit {
@@ -216,6 +219,9 @@ pub struct App {
     pub(crate) kb: KeyboardWorker,
     pub(crate) mouse_cards: Vec<MouseCard>,
     pub(crate) kb_cards: Vec<KbCard>,
+    /// Che cos'è ogni dispositivo; `None` finché la prima ricerca è in corso.
+    pub(crate) nature: Option<Nature>,
+    pub(crate) foto: Foto,
     pub(crate) kb_scanning: bool,
     pub(crate) kb_connecting: Option<String>,
     pub(crate) kb_ui: Option<KbUi>,
@@ -310,6 +316,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         ui_theme::install_fonts(&cc.egui_ctx);
         let mut app = Self::build_state(settings);
+        app.cuffie.elenca();
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
         app.tray = crate::tray::start(cc.egui_ctx.clone(), app.tx.clone(), crate::build_icon());
         crate::updater::spawn_check(app.updater_tx.clone());
@@ -363,6 +370,8 @@ impl App {
             kb,
             mouse_cards: Vec::new(),
             kb_cards: Vec::new(),
+            nature: None,
+            foto: Foto::new(om_runtime.clone()),
             kb_scanning: true,
             kb_connecting: None,
             kb_ui: None,
@@ -637,8 +646,9 @@ impl App {
                     }
                 }
                 DevEvent::Settings { info, error } => self.apply_settings(info, error),
-                DevEvent::Candidates(cards) => {
+                DevEvent::Candidates(cards, nature) => {
                     self.mouse_cards = cards;
+                    self.nature = Some(nature);
                 }
             }
         }
@@ -866,6 +876,7 @@ impl App {
         self.kb_scanning = true;
         self.kb.send(KbCmd::Scan);
         let _ = self.dev_tx.send(DevCmd::ListCandidates);
+        self.cuffie.elenca();
     }
 
     /// Apre la pagina del mouse indicato nella scheda del selettore.
@@ -1558,9 +1569,10 @@ fn device_worker(rx: Receiver<DevCmd>, tx: Sender<DevEvent>, runtime: MouseRunti
                 }
             },
             DevCmd::ListCandidates => {
-                if let Ok(cards) = device.list_candidates() {
-                    let _ = tx.send(DevEvent::Candidates(cards));
-                }
+                let nature = device.classifica().clone();
+                // Senza risposta restano comunque le tastiere.
+                let cards = device.list_candidates().unwrap_or_default();
+                let _ = tx.send(DevEvent::Candidates(cards, nature));
             }
             DevCmd::SetDpi(value) => {
                 if !device.is_connected {
