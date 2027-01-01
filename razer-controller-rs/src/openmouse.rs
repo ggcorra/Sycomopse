@@ -650,8 +650,74 @@ pub(crate) fn read_photo(
     photo_from_image(image, filename)
 }
 
+/// Toglie lo sfondo bianco alle foto senza trasparenza. Si tolgono le zone
+/// bianche che toccano il bordo e quelle grandi chiuse dentro il prodotto
+/// (l'arco di una cuffia); i piccoli dettagli bianchi restano.
+fn scontorna(image: &mut image::RgbaImage) {
+    const BIANCO: u8 = 249;
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let px: &mut [u8] = image;
+    let minimo = |px: &[u8], i: usize| px[i * 4].min(px[i * 4 + 1]).min(px[i * 4 + 2]);
+    let angoli = [0, w - 1, (h - 1) * w, h * w - 1];
+    if px.iter().skip(3).step_by(4).any(|a| *a < 255)
+        || angoli.iter().any(|&i| minimo(px, i) < BIANCO)
+    {
+        return;
+    }
+    let mut vista = vec![false; w * h];
+    let mut sfondo = vec![false; w * h];
+    for inizio in 0..w * h {
+        if vista[inizio] || minimo(px, inizio) < BIANCO {
+            continue;
+        }
+        vista[inizio] = true;
+        let mut zona = vec![inizio];
+        let mut tocca_bordo = false;
+        let mut n = 0;
+        while n < zona.len() {
+            let i = zona[n];
+            n += 1;
+            let (x, y) = (i % w, i / w);
+            tocca_bordo |= x == 0 || y == 0 || x == w - 1 || y == h - 1;
+            let vicini = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < w).then(|| i + 1),
+                (y > 0).then(|| i - w),
+                (y + 1 < h).then(|| i + w),
+            ];
+            for v in vicini.into_iter().flatten() {
+                if !vista[v] && minimo(px, v) >= BIANCO {
+                    vista[v] = true;
+                    zona.push(v);
+                }
+            }
+        }
+        if tocca_bordo || zona.len() > w * h / 2500 {
+            zona.iter().for_each(|&i| sfondo[i] = true);
+        }
+    }
+    // Sui bordi il bianco è mescolato al prodotto: si ricava la trasparenza.
+    for i in 0..w * h {
+        let (x, y) = (i % w, i / w);
+        if sfondo[i] {
+            px[i * 4 + 3] = 0;
+            continue;
+        }
+        let bordo = (y.saturating_sub(2)..(y + 3).min(h))
+            .any(|yy| (x.saturating_sub(2)..(x + 3).min(w)).any(|xx| sfondo[yy * w + xx]));
+        if bordo {
+            let a = 255 - minimo(px, i);
+            for c in &mut px[i * 4..i * 4 + 3] {
+                let pieno = 255 - (255 - *c as u32) * 255 / (a as u32).max(1);
+                *c = pieno.min(255) as u8;
+            }
+            px[i * 4 + 3] = a;
+        }
+    }
+}
+
 fn photo_from_image(
-    image: image::RgbaImage,
+    mut image: image::RgbaImage,
     filename: &str,
 ) -> Option<crate::ui::canvas::MousePhoto> {
     let (width, height) = image.dimensions();
@@ -659,6 +725,7 @@ fn photo_from_image(
     if width == 0 || height == 0 || width > 8192 || height > 8192 {
         return None;
     }
+    scontorna(&mut image);
     let rgba = image.into_raw();
     let mut x0 = width;
     let mut y0 = height;
@@ -694,6 +761,30 @@ fn photo_from_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lo_sfondo_bianco_sparisce_e_i_dettagli_restano() {
+        let nero = image::Rgba([10, 10, 10, 255]);
+        let bianco = image::Rgba([255, 255, 255, 255]);
+        let mut img = image::RgbaImage::from_pixel(200, 200, bianco);
+        // Un anello nero (l'arco della cuffia) con un puntino bianco (il logo).
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            if (40..160).contains(&x) && (40..160).contains(&y) {
+                *p = nero;
+            }
+            if (70..130).contains(&x) && (70..130).contains(&y) || (x, y) == (50, 50) {
+                *p = bianco;
+            }
+        }
+        let foto = photo_from_image(img.clone(), "a").unwrap();
+        let alfa = |f: &crate::ui::canvas::MousePhoto, x: usize, y: usize| f.rgba[(y * 200 + x) * 4 + 3];
+        assert_eq!(foto.crop, (40, 40, 159, 159));
+        assert_eq!((alfa(&foto, 0, 0), alfa(&foto, 100, 100)), (0, 0));
+        assert_eq!((alfa(&foto, 50, 50), alfa(&foto, 55, 60)), (255, 255));
+        // Sfondo scuro o già trasparente: la foto non si tocca.
+        img.put_pixel(0, 0, nero);
+        assert_eq!(alfa(&photo_from_image(img, "b").unwrap(), 1, 0), 255);
+    }
 
     #[test]
     fn keyboard_bundle_loads_and_lists_protocols() {

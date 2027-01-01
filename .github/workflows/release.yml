@@ -124,7 +124,8 @@ jobs:
 
             ## Novità della 2.5.1
             - Ogni periferica compare una volta sola, come mouse o come tastiera; il ricevitore wireless non si vede più
-            - La scelta del dispositivo mostra la foto del modello (mouse, e tastiere Epomaker) invece dell'icona
+            - La scelta del dispositivo mostra la foto del modello (mouse, cuffie e tastiere Epomaker) invece dell'icona
+            - Foto dei mouse controllate e migliorate: DeathAdder V3, MX Master 4, G502 LIGHTSPEED e famiglia PRO X SUPERLIGHT
             - La ricerca automatica del mouse non prova più i suoi driver sulle tastiere
 
             ## Novità della 2.5.0

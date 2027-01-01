@@ -5,6 +5,7 @@ mod device;
 mod engine;
 mod events;
 mod foto;
+mod foto_cuffie;
 mod hook;
 mod impostazioni;
 mod input;

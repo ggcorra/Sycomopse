@@ -316,6 +316,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         ui_theme::install_fonts(&cc.egui_ctx);
         let mut app = Self::build_state(settings);
+        app.cuffie.elenca();
         ui_theme::apply_industrial_theme(&cc.egui_ctx, &ui_theme::Theme::resolved());
         app.tray = crate::tray::start(cc.egui_ctx.clone(), app.tx.clone(), crate::build_icon());
         crate::updater::spawn_check(app.updater_tx.clone());
@@ -875,6 +876,7 @@ impl App {
         self.kb_scanning = true;
         self.kb.send(KbCmd::Scan);
         let _ = self.dev_tx.send(DevCmd::ListCandidates);
+        self.cuffie.elenca();
     }
 
     /// Apre la pagina del mouse indicato nella scheda del selettore.

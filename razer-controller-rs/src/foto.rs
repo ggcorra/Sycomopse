@@ -21,6 +21,7 @@ const MARCA: &str = "epomaker";
 pub enum Genere {
     Mouse,
     Tastiera,
+    Cuffia,
 }
 
 /// Dispositivo di cui si chiede la foto: tipo, chiave HID e nome.
@@ -73,6 +74,7 @@ impl Foto {
             let foto = match chi.0 {
                 Genere::Mouse => load_photo(&runtime, &chi.1, &chi.2),
                 Genere::Tastiera => foto_tastiera(&chi.2),
+                Genere::Cuffia => foto_cuffia(&chi.1),
             };
             let _ = tx.send((chi, foto.and_then(|f| miniatura(&f))));
             ctx.request_repaint();
@@ -164,10 +166,28 @@ fn foto_tastiera(nome: &str) -> Option<MousePhoto> {
         .and_then(|t| serde_json::from_slice::<Value>(&t).ok());
     let _ = std::fs::remove_file(&elenco);
     let immagine = immagine_del_prodotto(&risposta?, nome)?;
-    if !scarica(&immagine, &percorso) {
+    dalla_cache_o_rete(&dir, &file, &immagine)
+}
+
+/// `key` è "vvvv:pppp", come per mouse e tastiere.
+fn foto_cuffia(key: &str) -> Option<MousePhoto> {
+    let (vendor, product) = key.split_once(':')?;
+    let codice = |t| u16::from_str_radix(t, 16).ok();
+    let (nome, url) = crate::foto_cuffie::cerca((codice(vendor)?, codice(product)?))?;
+    let dir = photo_cache_dir()?;
+    let _ = std::fs::create_dir_all(&dir);
+    dalla_cache_o_rete(&dir, &format!("cuffia-{}.img", parole(nome).join("-")), url)
+}
+
+fn dalla_cache_o_rete(dir: &std::path::Path, file: &str, url: &str) -> Option<MousePhoto> {
+    let percorso = dir.join(file);
+    if let Some(foto) = read_photo(&percorso, file) {
+        return Some(foto);
+    }
+    if !scarica(url, &percorso) {
         return None;
     }
-    let foto = read_photo(&percorso, &file);
+    let foto = read_photo(&percorso, file);
     if foto.is_none() {
         let _ = std::fs::remove_file(&percorso);
     }
@@ -208,6 +228,63 @@ mod tests {
         for nome in ["USB Keyboard", "Tastiera", "", "2.4G Wireless"] {
             assert!(!ha_un_modello(nome), "{nome}");
         }
+    }
+
+    /// Cuffie e mouse con una foto presa dal produttore. Con `FOTO_DIR` salva
+    /// ogni foto come comparirà nella scheda.
+    #[test]
+    #[ignore = "scarica le foto vere dalla rete"]
+    fn le_foto_dei_produttori_si_scaricano() {
+        let mut chieste: HashMap<String, (Genere, String)> = HashMap::new();
+        for d in cuffie::dispositivi::tutti() {
+            for p in d.product_ids() {
+                if let Some((nome, _)) = crate::foto_cuffie::cerca((d.vendor_id(), *p)) {
+                    let key = format!("{:04x}:{p:04x}", d.vendor_id());
+                    chieste.insert(nome.into(), (Genere::Cuffia, key));
+                }
+            }
+        }
+        for nome in [
+            "MX Master 4",
+            "PRO X SUPERLIGHT",
+            "PRO X SUPERLIGHT 2",
+            "PRO X SUPERLIGHT 2 DEX",
+            "G502 LIGHTSPEED",
+            "DeathAdder V3",
+        ] {
+            chieste.insert(nome.into(), (Genere::Mouse, String::new()));
+        }
+        let runtime = MouseRuntime::start();
+        let fatte: Vec<(String, bool)> = std::thread::scope(|s| {
+            let fili: Vec<_> = chieste
+                .into_iter()
+                .map(|(nome, (genere, key))| {
+                    let runtime = runtime.clone();
+                    s.spawn(move || {
+                        let foto = match genere {
+                            Genere::Mouse => load_photo(&runtime, &key, &nome),
+                            _ => foto_cuffia(&key),
+                        };
+                        let pronta = foto.and_then(|f| miniatura(&f));
+                        if let (Some(i), Ok(dir)) = (&pronta, std::env::var("FOTO_DIR")) {
+                            let px = i.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied());
+                            image::RgbaImage::from_raw(
+                                i.size[0] as u32,
+                                i.size[1] as u32,
+                                px.collect(),
+                            )
+                            .unwrap()
+                            .save(std::path::Path::new(&dir).join(format!("{nome}.png")))
+                            .unwrap();
+                        }
+                        (nome, pronta.is_some())
+                    })
+                })
+                .collect();
+            fili.into_iter().map(|f| f.join().unwrap()).collect()
+        });
+        let mancanti: Vec<_> = fatte.iter().filter(|f| !f.1).collect();
+        assert!(mancanti.is_empty(), "{mancanti:?}");
     }
 
     #[test]

@@ -27,7 +27,10 @@ Sito web: **<https://ggcorra.github.io/Sycomopse/>** (download, schermate, elenc
   tastiera. Il ricevitore wireless non si vede più: al suo posto c'è il mouse o
   la tastiera che collega.
 - **Foto nelle schede**: la scelta del dispositivo mostra la foto del modello
-  (mouse, e tastiere Epomaker) invece dell'icona.
+  (mouse, cuffie e tastiere Epomaker) invece dell'icona. La cuffia collegata
+  compare con il suo nome.
+- **Foto dei mouse** controllate e migliorate: DeathAdder V3, MX Master 4, G502
+  LIGHTSPEED e la famiglia PRO X SUPERLIGHT, ora distinta per forma.
 - La ricerca automatica del mouse non prova più i suoi driver sulle tastiere.
 
 ## Novità (2.5.0)
@@ -218,6 +221,8 @@ uso e salvata nella cache locale (`%LOCALAPPDATA%\MouseControlCenter\device-art`
 Per le tastiere con un nome di modello l'app cerca quel nome nel negozio
 `epomaker.com` e usa la foto del prodotto solo se il nome coincide. Al negozio
 arriva solo il nome del modello.
+Le foto delle cuffie (`src/foto_cuffie.rs`) e di alcuni mouse arrivano dai siti
+di Logitech, SteelSeries, HyperX e Razer.
 Se la foto o la rete non sono disponibili, resta la sagoma generica.
 
 Il trasporto HID e' `openmouse-hid` sia su Windows sia su Linux.

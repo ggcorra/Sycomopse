@@ -150,7 +150,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             Tipo::Cuffie,
             "AUDIO E CUFFIE",
             "Equalizzatore, surround, microfono",
-            app.cuffie.dettaglio(),
+            String::new(),
             Icon::Headphones,
         ),
         (
@@ -175,12 +175,30 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         });
     }
 
+    // Con una cuffia riconosciuta la scheda è la sua, con nome e foto.
+    let collegate: Vec<_> = app.cuffie.collegate().collect();
+    if let (Some(&(chiave, nome)), Some(card)) = (
+        collegate.first(),
+        cards.iter_mut().find(|c| c.tipo == Tipo::Cuffie),
+    ) {
+        let modello = crate::foto_cuffie::cerca(chiave).map_or(nome, |(modello, _)| modello);
+        card.name = modello.to_uppercase();
+        card.key = format!("{:04x}:{:04x}", chiave.0, chiave.1);
+        card.modello = Some(modello.to_string());
+        card.subtitle = "Audio e cuffie".into();
+        card.detail = match collegate.len() {
+            1 => "Equalizzatore, surround, microfono".into(),
+            n => format!("{n} cuffie collegate"),
+        };
+    }
+
     let foto: Vec<Option<egui::TextureHandle>> = cards
         .iter()
         .map(|card| {
             let genere = match card.tipo {
                 Tipo::Mouse => Genere::Mouse,
                 Tipo::Tastiera => Genere::Tastiera,
+                Tipo::Cuffie => Genere::Cuffia,
                 _ => return None,
             };
             app.foto
@@ -564,6 +582,10 @@ mod tests {
             let foto = crate::openmouse::read_photo(&dir.join(file), file).expect("foto");
             app.foto.metti(genere, key, nome, &foto);
         }
+        app.cuffie.finta((0x1038, 0x2202));
+        let foto = crate::openmouse::read_photo(&dir.join("ARCTIS NOVA 7.png"), "c").expect("foto");
+        app.foto
+            .metti(Genere::Cuffia, "1038:2202", "ARCTIS NOVA 7", &foto);
         for (larghezza, nome) in [(1280.0, "picker.png"), (760.0, "picker-stretto.png")] {
             crate::shots::scatta((larghezza, 760.0), 0.0, &dir.join(nome), |ctx| {
                 draw(&mut app, ctx)
