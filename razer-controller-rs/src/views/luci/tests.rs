@@ -646,4 +646,17 @@ fn screenshot() {
     salva(&mut ui, FINESTRE[1], 0.0, "09-scheda-madre.png");
     ui.sezione = Sezione::Esterna("mouse".into());
     salva(&mut ui, piccola, 0.0, "10-mouse.png");
+
+    // Per il sito: un PC con tre dispositivi.
+    ui.foto = letti(&[
+        tastiera("Razer BlackWidow V4 Pro"),
+        scheda_madre("ASUS ROG STRIX B550-F"),
+        scheda_madre("Corsair Vengeance RGB"),
+    ]);
+    let ids = identificativi(&ui.foto.dispositivi);
+    ui.sezione = Sezione::OpenRgb(ids[0].clone());
+    salva(&mut ui, piccola, 420.0, "11-sito.png");
+    ui.sezione = Sezione::Tutte;
+    ui.scelte.tipo = Tipo::Ciclo;
+    salva(&mut ui, piccola, 0.0, "12-sito-tutte.png");
 }
